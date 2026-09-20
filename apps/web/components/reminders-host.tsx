@@ -28,7 +28,10 @@ export function RemindersHost() {
 
   useEffect(() => {
     if (typeof Notification === "undefined") return;
-    if (Notification.permission === "default") setPrompt(true);
+    const timer = window.setTimeout(() => {
+      if (Notification.permission === "default") setPrompt(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {

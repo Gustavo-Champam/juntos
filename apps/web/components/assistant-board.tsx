@@ -48,8 +48,11 @@ export function AssistantBoard() {
   const recRef = useRef<SpeechRec | null>(null);
 
   useEffect(() => {
-    setCanSpeak(Boolean(speechEngine()));
-    return () => recRef.current?.stop();
+    const timer = window.setTimeout(() => setCanSpeak(Boolean(speechEngine())), 0);
+    return () => {
+      window.clearTimeout(timer);
+      recRef.current?.stop();
+    };
   }, []);
 
   function listen() {

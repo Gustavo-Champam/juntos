@@ -44,7 +44,8 @@ export function MealsPlanner() {
   }, [weekStart, weekEnd]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   useEffect(() => {
@@ -83,7 +84,8 @@ export function MealsPlanner() {
 
   function persistPrefs(next: typeof prefs) {
     setPrefs(next);
-    void household.savePrefs(next);
+    setError("");
+    void household.savePrefs(next).catch(() => setError("Não foi possível salvar os horários padrão."));
   }
 
   async function clear(date: string, mealType: MealType) {
@@ -318,13 +320,26 @@ function MealPicker({
     if (custom.trim()) onCustom(custom.trim(), time);
   }
 
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+
   return (
     <div className="sheet-backdrop" role="presentation" onClick={onClose}>
       <section
         className="editor-sheet sheet-card"
+        role="dialog"
+        aria-modal="true"
         aria-labelledby="picker-title"
         onClick={(event) => event.stopPropagation()}
       >
+        <button className="sheet-close" type="button" aria-label="Fechar seletor de refeição" onClick={onClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
         <p className="eyebrow">{formatWeekdayShort(date)} · {MEAL_LABELS[mealType]}</p>
         <h2 id="picker-title">Escolher refeição</h2>
         <p className="picker-lead">Catálogo completo, busca, receita escrita na mão e sugestão da IA.</p>

@@ -58,9 +58,13 @@ export function AgendaBoard() {
   const [members, setMembers] = useState<Member[]>([]);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(today));
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const weekEnd = addCivilDays(weekStart, 6);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const result = (await household.agenda(weekStart, weekEnd)) as {
         snapshot?: { occurrences: Occurrence[]; members: Member[] };
@@ -70,11 +74,14 @@ export function AgendaBoard() {
       setError("");
     } catch {
       setError("Não foi possível abrir a agenda.");
+    } finally {
+      setLoading(false);
     }
   }, [weekStart, weekEnd]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   function eventPayload(current: Draft) {
@@ -92,6 +99,9 @@ export function AgendaBoard() {
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
     try {
       if (draft.id && draft.version) {
         await household.updateAgenda(draft.id, draft.version, eventPayload(draft));
@@ -102,16 +112,23 @@ export function AgendaBoard() {
       await load();
     } catch {
       setError("Não deu para salvar o compromisso.");
+    } finally {
+      setSaving(false);
     }
   }
 
   async function remove(item: Occurrence) {
+    if (!window.confirm(`Apagar “${item.event.title}”? Esta ação não pode ser desfeita.`)) return;
+    setDeletingId(item.event.id);
+    setError("");
     try {
       await household.deleteAgenda(item.event.id, item.event.version);
       if (draft.id === item.event.id) setDraft(emptyDraft(today));
       await load();
     } catch {
       setError("Não deu para apagar.");
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -173,6 +190,14 @@ export function AgendaBoard() {
         />
         <label htmlFor="event-place">Onde</label>
         <input id="event-place" value={draft.location} onChange={(event) => setDraft({ ...draft, location: event.target.value })} />
+        <label htmlFor="event-notes">Observações</label>
+        <textarea
+          id="event-notes"
+          value={draft.notes}
+          onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
+          placeholder="Detalhes, lembretes ou informações importantes"
+          rows={3}
+        />
         <label htmlFor="event-who">Quem vai</label>
         <select id="event-who" value={draft.assigneeId} onChange={(event) => setDraft({ ...draft, assigneeId: event.target.value })}>
           <option value="">Ambos</option>
@@ -185,12 +210,22 @@ export function AgendaBoard() {
           Repetir toda semana
         </label>
         <div className="form-actions">
-          <button className="identity-action" type="submit">{draft.id ? "Salvar" : "Adicionar"}</button>
+          <button className="identity-action" type="submit" disabled={saving}>
+            {saving ? "Salvando…" : draft.id ? "Salvar" : "Adicionar"}
+          </button>
           {draft.id ? (
             <button className="quiet-button" type="button" onClick={() => setDraft(emptyDraft(today))}>Cancelar</button>
           ) : null}
         </div>
       </form>
+
+      {loading ? <p className="inline-feedback" role="status">Carregando compromissos…</p> : null}
+      {!loading && items.length === 0 ? (
+        <div className="empty-collection">
+          <h2>Nenhum compromisso nesta semana</h2>
+          <p>Use o formulário acima para combinar o primeiro compromisso de vocês.</p>
+        </div>
+      ) : null}
 
       <ol className="agenda-list" aria-label="Compromissos da semana">
         {items.map((item) => (
@@ -218,7 +253,9 @@ export function AgendaBoard() {
               </p>
               <div className="slot-actions">
                 <button type="button" className="quiet-button" onClick={() => edit(item)}>Editar</button>
-                <button type="button" className="quiet-button" onClick={() => void remove(item)}>Apagar</button>
+                <button type="button" className="quiet-button" disabled={deletingId === item.event.id} onClick={() => void remove(item)}>
+                  {deletingId === item.event.id ? "Apagando…" : "Apagar"}
+                </button>
               </div>
             </div>
           </li>

@@ -110,10 +110,16 @@ export function TimelineView({
   const [adding, setAdding] = useState(false);
   const [events, setEvents] = useState(seedEvents);
   const [meals, setMeals] = useState(seedMeals);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void loadDay(selectedDate)
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setLoadError("");
+      void loadDay(selectedDate)
       .then((day) => {
         if (!cancelled) {
           setEvents(day.events);
@@ -121,22 +127,33 @@ export function TimelineView({
         }
       })
       .catch(() => {
-        if (!cancelled && selectedDate === initialDate) {
-          setEvents(seedEvents);
-          setMeals(seedMeals);
+        if (!cancelled) {
+          if (selectedDate === initialDate) {
+            setEvents(seedEvents);
+            setMeals(seedMeals);
+          } else {
+            setEvents([]);
+            setMeals([]);
+          }
+          setLoadError("Não foi possível atualizar este dia. Confira sua conexão e tente novamente.");
         }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
+    }, 0);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [selectedDate, initialDate, seedEvents, seedMeals]);
+  }, [selectedDate, initialDate, seedEvents, seedMeals, reloadKey]);
   const timeline = useMemo(
     () => buildTimeline({ date: selectedDate, events, meals }),
     [events, meals, selectedDate],
   );
 
   return (
-    <section className="day-view" aria-labelledby="day-title">
+    <section className="day-view" aria-labelledby="day-title" aria-busy={loading}>
       <div className="day-heading">
         <div>
           <p className="eyebrow">A rotina de vocês</p>
@@ -168,6 +185,17 @@ export function TimelineView({
           </button>
         </div>
       </div>
+
+      {loadError ? (
+        <div className="inline-feedback inline-feedback--error" role="alert">
+          <span>{loadError}</span>
+          <button type="button" className="quiet-button" onClick={() => setReloadKey((value) => value + 1)}>
+            Tentar novamente
+          </button>
+        </div>
+      ) : loading ? (
+        <p className="inline-feedback" role="status">Atualizando a rotina…</p>
+      ) : null}
 
       {timeline.length > 0 ? (
         <ol className="timeline-list" aria-label="Rotina do dia">
@@ -216,7 +244,7 @@ export function TimelineView({
       </button>
       {adding ? (
         <div className="sheet-backdrop" role="presentation" onClick={() => setAdding(false)}>
-          <section className="editor-sheet sheet-card" aria-labelledby="add-title" onClick={(event) => event.stopPropagation()}>
+          <section className="editor-sheet sheet-card" role="dialog" aria-modal="true" aria-labelledby="add-title" onClick={(event) => event.stopPropagation()}>
             <h2 id="add-title">O que vocês querem acrescentar?</h2>
             <p className="picker-lead">A rotina junta compromissos e refeições do mesmo dia.</p>
             <div className="add-choices">

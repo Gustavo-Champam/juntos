@@ -203,7 +203,7 @@ export async function householdProxy(request: Request) {
     const payload = (await request.json()) as { op?: string } & Record<string, unknown>;
     const path = householdOps[typeof payload.op === "string" ? payload.op : ""];
     if (!path) throw new RequestFailure(400);
-    const { op: _op, ...body } = payload;
+    const body = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== "op"));
     const response = await backendFetch(
       path,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },

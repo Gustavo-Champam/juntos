@@ -1788,3 +1788,78 @@ a:focus-visible {
   margin-top: 4px;
 }
 
+
+
+/* Reliability and accessibility feedback */
+.inline-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.inline-feedback--error {
+  border-color: color-mix(in srgb, var(--clay-deep) 35%, var(--line));
+  background: var(--clay-soft);
+  color: var(--clay-deep);
+}
+
+.identity-form textarea {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 12px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.identity-form textarea:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: 2px;
+}
+
+.shopping-toggle {
+  display: contents;
+  cursor: pointer;
+}
+
+.shopping-row:has(input:disabled) .shopping-toggle {
+  cursor: wait;
+  opacity: 0.68;
+}
+
+.sheet-card,
+.editor-sheet {
+  position: relative;
+}
+
+.sheet-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+@media (max-width: 620px) {
+  .inline-feedback {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

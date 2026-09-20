@@ -33,10 +33,13 @@ export function ShoppingBoard() {
   const [category, setCategory] = useState<IngredientCategory>("hortifruti");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [itemPending, setItemPending] = useState<string | null>(null);
   const [hideChecked, setHideChecked] = useState(false);
   const weekEnd = addCivilDays(weekStart, 6);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const [list, hints] = await Promise.all([
         household.shopping(weekStart) as Promise<ShoppingItem[]>,
@@ -47,11 +50,14 @@ export function ShoppingBoard() {
       setError("");
     } catch {
       setError("Não foi possível abrir a lista.");
+    } finally {
+      setLoading(false);
     }
   }, [weekStart]);
 
   useEffect(() => {
-    void load();
+    const timer = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(timer);
   }, [load]);
 
   const visible = hideChecked ? items.filter((item) => !item.checked) : items;
@@ -102,17 +108,46 @@ export function ShoppingBoard() {
   }
 
   async function onlyList(recipeId: string) {
-    await household.fromRecipe(weekStart, recipeId);
-    await load();
+    setPending(true);
+    setError("");
+    try {
+      await household.fromRecipe(weekStart, recipeId);
+      await load();
+    } catch {
+      setError("Não foi possível adicionar os ingredientes à lista.");
+    } finally {
+      setPending(false);
+    }
   }
 
   async function ontoMenu(suggestion: RecipeSuggestion) {
-    const days = Array.from({ length: 7 }, (_, index) => addCivilDays(weekStart, index));
-    const meals = (await household.meals(weekStart, weekEnd)) as { date: string; mealType: MealType }[];
-    const used = new Set(meals.map((meal) => `${meal.date}:${meal.mealType}`));
-    const date = days.find((day) => !used.has(`${day}:${suggestion.mealType}`)) ?? weekStart;
-    await household.saveMeal({ date, mealType: suggestion.mealType, recipeId: suggestion.id, weekStart });
-    await load();
+    setPending(true);
+    setError("");
+    try {
+      const days = Array.from({ length: 7 }, (_, index) => addCivilDays(weekStart, index));
+      const meals = (await household.meals(weekStart, weekEnd)) as { date: string; mealType: MealType }[];
+      const used = new Set(meals.map((meal) => `${meal.date}:${meal.mealType}`));
+      const date = days.find((day) => !used.has(`${day}:${suggestion.mealType}`)) ?? weekStart;
+      await household.saveMeal({ date, mealType: suggestion.mealType, recipeId: suggestion.id, weekStart });
+      await load();
+    } catch {
+      setError("Não foi possível incluir essa receita no cardápio.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function updateItem(id: string, action: () => Promise<unknown>, message: string) {
+    setItemPending(id);
+    setError("");
+    try {
+      await action();
+      await load();
+    } catch {
+      setError(message);
+    } finally {
+      setItemPending(null);
+    }
   }
 
   const bought = items.filter((item) => item.checked).length;
@@ -140,7 +175,8 @@ export function ShoppingBoard() {
         </div>
         <p className="toolbar-label">{formatDayMonth(weekStart)} — {formatDayMonth(weekEnd)}</p>
       </div>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? <p className="inline-feedback inline-feedback--error" role="alert">{error}</p> : null}
+      {loading ? <p className="inline-feedback" role="status">Atualizando a lista…</p> : null}
 
       {items.length > 0 ? (
         <div className="list-progress" aria-hidden="true">
@@ -177,28 +213,53 @@ export function ShoppingBoard() {
             <input type="checkbox" checked={hideChecked} onChange={(event) => setHideChecked(event.target.checked)} />
             Esconder o que já compramos
           </label>
+          {grouped.length === 0 ? (
+            <p className="inline-feedback" role="status">Tudo certo — todos os itens desta semana já foram comprados.</p>
+          ) : null}
           {grouped.map((group) => (
             <fieldset className="shopping-list" key={group.category}>
               <legend>{CATEGORY_LABELS[group.category]}</legend>
               {group.items.map((item) => (
-                <label className="shopping-row" key={item.id}>
-                  <input
-                    type="checkbox"
-                    checked={item.checked}
-                    onChange={() => void household.toggleItem(item.id, !item.checked).then(load)}
-                  />
-                  <span className="shopping-check" aria-hidden="true" />
-                  <span className="shopping-copy">
-                    <strong>{item.name}</strong>
-                    <small>{item.note}</small>
-                  </span>
-                  <span className="shopping-quantity">{item.quantity}</span>
+                <div className="shopping-row" key={item.id}>
+                  <label className="shopping-toggle" htmlFor={`shopping-${item.id}`}>
+                    <input
+                      id={`shopping-${item.id}`}
+                      type="checkbox"
+                      checked={item.checked}
+                      disabled={itemPending === item.id}
+                      onChange={() =>
+                        void updateItem(
+                          item.id,
+                          () => household.toggleItem(item.id, !item.checked),
+                          "Não foi possível atualizar este item.",
+                        )
+                      }
+                    />
+                    <span className="shopping-check" aria-hidden="true" />
+                    <span className="shopping-copy">
+                      <strong>{item.name}</strong>
+                      <small>{item.note}</small>
+                    </span>
+                    <span className="shopping-quantity">{item.quantity}</span>
+                  </label>
                   {item.source === "manual" ? (
-                    <button type="button" className="quiet-button" onClick={() => void household.removeItem(item.id).then(load)}>
-                      Tirar
+                    <button
+                      type="button"
+                      className="quiet-button"
+                      disabled={itemPending === item.id}
+                      aria-label={`Remover ${item.name} da lista`}
+                      onClick={() =>
+                        void updateItem(
+                          item.id,
+                          () => household.removeItem(item.id),
+                          "Não foi possível remover este item.",
+                        )
+                      }
+                    >
+                      {itemPending === item.id ? "…" : "Tirar"}
                     </button>
                   ) : null}
-                </label>
+                </div>
               ))}
             </fieldset>
           ))}
@@ -246,10 +307,10 @@ export function ShoppingBoard() {
                     </span>
                   </div>
                   <div className="suggestion-actions">
-                    <button type="button" className="quiet-button" onClick={() => void onlyList(suggestion.id)}>
+                    <button type="button" className="quiet-button" disabled={pending} onClick={() => void onlyList(suggestion.id)}>
                       Só na lista
                     </button>
-                    <button type="button" className="identity-action" onClick={() => void ontoMenu(suggestion)}>
+                    <button type="button" className="identity-action" disabled={pending} onClick={() => void ontoMenu(suggestion)}>
                       Incluir no cardápio
                     </button>
                   </div>

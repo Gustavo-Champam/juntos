@@ -14,8 +14,6 @@ A versão completa da agenda, do cardápio, da lista de compras e das
 
 ## Requisitos
 
-## Requisitos
-
 - Node.js 22 ou mais recente
 - npm 11 ou mais recente
 - PostgreSQL para a fase de persistência
@@ -52,9 +50,13 @@ e os segredos nunca entram no JavaScript do navegador.
 ## Verificação
 
 ```bash
-npm test
+npm run lint
 npm run typecheck
+npm test
 npm run build
+
+# ou tudo de uma vez
+npm run verify
 ```
 
 ## Publicar o frontend na Vercel
