@@ -4,8 +4,11 @@ import { useEffect, useState } from "react";
 
 import { civilToday } from "@/lib/dates";
 import { household } from "@/lib/household-client";
+import { getReminderMinutes, REMINDER_PREF_EVENT } from "@/lib/reminder-preferences";
 
 const KEY = "juntos-reminders";
+const PROMPT_DISMISS_KEY = "juntos-reminder-prompt-dismissed";
+const PROMPT_COOLDOWN = 7 * 24 * 60 * 60 * 1000;
 
 function allowed(): boolean {
   return typeof Notification !== "undefined" && Notification.permission === "granted";
@@ -40,13 +43,22 @@ function localMealTimestamp(date: string, time: string): number {
 
 export function RemindersHost() {
   const [prompt, setPrompt] = useState(false);
+  const [minutes, setMinutes] = useState(15);
 
   useEffect(() => {
-    if (typeof Notification === "undefined") return;
     const timer = window.setTimeout(() => {
-      if (Notification.permission === "default") setPrompt(true);
+      setMinutes(getReminderMinutes());
+      const dismissedAt = Number(window.localStorage.getItem(PROMPT_DISMISS_KEY) ?? "0");
+      const canPrompt = !Number.isFinite(dismissedAt) || Date.now() - dismissedAt > PROMPT_COOLDOWN;
+      if (typeof Notification !== "undefined" && Notification.permission === "default" && canPrompt) setPrompt(true);
     }, 0);
-    return () => window.clearTimeout(timer);
+    if (typeof Notification === "undefined") return () => window.clearTimeout(timer);
+    const syncPreference = () => setMinutes(getReminderMinutes());
+    window.addEventListener(REMINDER_PREF_EVENT, syncPreference);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(REMINDER_PREF_EVENT, syncPreference);
+    };
   }, []);
 
   useEffect(() => {
@@ -64,23 +76,24 @@ export function RemindersHost() {
           household.meals(today, today) as Promise<Array<{ id: string; title: string; time?: string }>>,
         ]);
         const now = Date.now();
+        const windowMs = minutes * 60 * 1000;
         for (const item of agenda.snapshot?.occurrences ?? []) {
           const at = new Date(item.startsAt).getTime();
-          if (at - now > 0 && at - now < 15 * 60 * 1000 && !already(item.occurrenceId)) {
-            new Notification("Juntos", { body: `${item.event.title} em 15 minutos` });
+          if (at - now > 0 && at - now <= windowMs && !already(item.occurrenceId)) {
+            new Notification("Juntos", { body: `${item.event.title} em ${minutes} minutos` });
             remember(item.occurrenceId);
           }
         }
         for (const meal of meals) {
           if (!meal.time) continue;
           const at = localMealTimestamp(today, meal.time);
-          if (at - now > 0 && at - now < 15 * 60 * 1000 && !already(meal.id)) {
-            new Notification("Juntos", { body: `Hora de: ${meal.title}` });
+          if (at - now > 0 && at - now <= windowMs && !already(meal.id)) {
+            new Notification("Juntos", { body: `${meal.title} em ${minutes} minutos` });
             remember(meal.id);
           }
         }
       } catch {
-        /* keep the day going even if reminders miss a beat */
+        /* lembretes não devem interromper o restante do app */
       }
     }
 
@@ -90,11 +103,17 @@ export function RemindersHost() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [prompt]);
+  }, [minutes, prompt]);
 
   async function enable() {
     if (typeof Notification === "undefined") return;
     await Notification.requestPermission();
+    window.localStorage.removeItem(PROMPT_DISMISS_KEY);
+    setPrompt(false);
+  }
+
+  function dismiss() {
+    window.localStorage.setItem(PROMPT_DISMISS_KEY, String(Date.now()));
     setPrompt(false);
   }
 
@@ -102,10 +121,10 @@ export function RemindersHost() {
 
   return (
     <div className="reminder-banner" role="region" aria-label="Ativar lembretes">
-      <p>Avisar no celular 15 minutos antes dos compromissos e refeições?</p>
+      <p>Avisar neste aparelho {minutes} minutos antes dos compromissos e refeições?</p>
       <div className="slot-actions">
         <button type="button" className="identity-action" onClick={() => void enable()}>Sim, avisar</button>
-        <button type="button" className="quiet-button" onClick={() => setPrompt(false)}>Agora não</button>
+        <button type="button" className="quiet-button" onClick={dismiss}>Agora não</button>
       </div>
     </div>
   );

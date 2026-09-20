@@ -86,6 +86,7 @@ describe("product pages", () => {
     expect(screen.getByRole("heading", { name: "Lista vazia nesta semana" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Sugerir com IA/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Adicionar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Repetir itens da semana anterior/i })).toBeInTheDocument();
   });
 
   it("protects each product page with the authenticated shared-space bootstrap", async () => {

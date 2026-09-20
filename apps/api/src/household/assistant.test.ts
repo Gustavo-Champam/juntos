@@ -92,4 +92,15 @@ describe("assistant parser", () => {
       ]),
     );
   });
+  it("understands relative days and grocery quantities", () => {
+    expect(resolveSpokenDate("daqui a 2 dias", "2026-09-15")).toBe("2026-09-17");
+    const actions = parseAssistantCommand("coloca 2 litros de leite e 1 kg de banana na lista", "2026-09-15");
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: "shopping", name: "leite", quantity: "2 litros" }),
+        expect.objectContaining({ type: "shopping", name: "banana", quantity: "1 kg" }),
+      ]),
+    );
+  });
+
 });

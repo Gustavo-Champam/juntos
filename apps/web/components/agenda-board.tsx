@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarCheck2, MapPin, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { CalendarCheck2, CopyPlus, MapPin, UsersRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { addCivilDays, civilToday, formatDayMonth, formatWeekdayShort, startOfWeek } from "@/lib/dates";
 import { household } from "@/lib/household-client";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 
 type Member = { id: string; name: string };
 type Occurrence = {
@@ -36,6 +37,7 @@ type Draft = {
   durationMinutes: number;
   assigneeId: string;
   weekly: boolean;
+  recurrenceUntil: string;
 };
 
 function emptyDraft(today: string): Draft {
@@ -48,6 +50,7 @@ function emptyDraft(today: string): Draft {
     durationMinutes: 60,
     assigneeId: "",
     weekly: false,
+    recurrenceUntil: "",
   };
 }
 
@@ -61,10 +64,33 @@ export function AgendaBoard() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const weekEnd = addCivilDays(weekStart, 6);
+  const conflicts = useMemo(() => {
+    const ids = new Set<string>();
+    const byDate = new Map<string, Occurrence[]>();
+    for (const item of items) byDate.set(item.date, [...(byDate.get(item.date) ?? []), item]);
+    for (const dayItems of byDate.values()) {
+      const sorted = [...dayItems].sort((a, b) => a.event.time.localeCompare(b.event.time));
+      for (let index = 0; index < sorted.length; index += 1) {
+        const current = sorted[index]!;
+        const [hour, minute] = current.event.time.split(":").map(Number);
+        const end = hour! * 60 + minute! + (current.event.durationMinutes ?? 60);
+        for (let nextIndex = index + 1; nextIndex < sorted.length; nextIndex += 1) {
+          const next = sorted[nextIndex]!;
+          const [nextHour, nextMinute] = next.event.time.split(":").map(Number);
+          const nextStart = nextHour! * 60 + nextMinute!;
+          if (nextStart >= end) break;
+          ids.add(current.occurrenceId);
+          ids.add(next.occurrenceId);
+        }
+      }
+    }
+    return ids;
+  }, [items]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const result = (await household.agenda(weekStart, weekEnd)) as {
         snapshot?: { occurrences: Occurrence[]; members: Member[] };
@@ -75,9 +101,12 @@ export function AgendaBoard() {
     } catch {
       setError("Não foi possível abrir a agenda.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [weekStart, weekEnd]);
+
+  const refreshSilently = useCallback(() => { void load(true); }, [load]);
+  useLiveRefresh(refreshSilently);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -93,7 +122,7 @@ export function AgendaBoard() {
       location: current.location.trim(),
       notes: current.notes.trim(),
       assigneeId: current.assigneeId || null,
-      recurrence: current.weekly ? { frequency: "weekly", until: null } : null,
+      recurrence: current.weekly ? { frequency: "weekly", until: current.recurrenceUntil || null } : null,
     };
   }
 
@@ -144,7 +173,24 @@ export function AgendaBoard() {
       durationMinutes: item.event.durationMinutes ?? 60,
       assigneeId: item.event.assigneeId ?? "",
       weekly: item.event.recurrence?.frequency === "weekly",
+      recurrenceUntil: item.event.recurrence?.until ?? "",
     });
+    window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
+  }
+
+  function duplicate(item: Occurrence) {
+    setDraft({
+      title: item.event.title,
+      date: item.date,
+      time: item.event.time,
+      location: item.event.location,
+      notes: item.event.notes ?? "",
+      durationMinutes: item.event.durationMinutes ?? 60,
+      assigneeId: item.event.assigneeId ?? "",
+      weekly: false,
+      recurrenceUntil: "",
+    });
+    window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   }
 
   return (
@@ -171,7 +217,7 @@ export function AgendaBoard() {
       </div>
       {error ? <p role="alert">{error}</p> : null}
 
-      <form className="identity-form" onSubmit={(event) => void save(event)}>
+      <form ref={formRef} className="identity-form" onSubmit={(event) => void save(event)}>
         <label htmlFor="event-title">{draft.id ? "Editar compromisso" : "Novo compromisso"}</label>
         <input id="event-title" value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} required />
         <label htmlFor="event-date">Dia</label>
@@ -206,9 +252,25 @@ export function AgendaBoard() {
           ))}
         </select>
         <label className="check-inline">
-          <input type="checkbox" checked={draft.weekly} onChange={(event) => setDraft({ ...draft, weekly: event.target.checked })} />
+          <input
+            type="checkbox"
+            checked={draft.weekly}
+            onChange={(event) => setDraft({ ...draft, weekly: event.target.checked, recurrenceUntil: event.target.checked ? draft.recurrenceUntil : "" })}
+          />
           Repetir toda semana
         </label>
+        {draft.weekly ? (
+          <>
+            <label htmlFor="event-repeat-until">Repetir até (opcional)</label>
+            <input
+              id="event-repeat-until"
+              type="date"
+              min={draft.date}
+              value={draft.recurrenceUntil}
+              onChange={(event) => setDraft({ ...draft, recurrenceUntil: event.target.value })}
+            />
+          </>
+        ) : null}
         <div className="form-actions">
           <button className="identity-action" type="submit" disabled={saving}>
             {saving ? "Salvando…" : draft.id ? "Salvar" : "Adicionar"}
@@ -249,10 +311,16 @@ export function AgendaBoard() {
                     <MapPin size={14} aria-hidden="true" /> {item.event.location}
                   </span>
                 ) : null}
-                {item.event.recurrence?.frequency === "weekly" ? <span>Toda semana</span> : null}
+                {item.event.recurrence?.frequency === "weekly" ? (
+                  <span>Toda semana{item.event.recurrence.until ? ` até ${formatDayMonth(item.event.recurrence.until)}` : ""}</span>
+                ) : null}
+                {conflicts.has(item.occurrenceId) ? <span className="conflict-badge">Conflito de horário</span> : null}
               </p>
               <div className="slot-actions">
                 <button type="button" className="quiet-button" onClick={() => edit(item)}>Editar</button>
+                <button type="button" className="quiet-button" onClick={() => duplicate(item)}>
+                  <CopyPlus size={14} aria-hidden="true" /> Duplicar
+                </button>
                 <button type="button" className="quiet-button" disabled={deletingId === item.event.id} onClick={() => void remove(item)}>
                   {deletingId === item.event.id ? "Apagando…" : "Apagar"}
                 </button>

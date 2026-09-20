@@ -84,7 +84,7 @@ export function AssistantBoard() {
     try {
       const payload = (await household.assistant(command.trim())) as AssistantPayload;
       setResult(payload);
-      if (payload.ok) setCommand("");
+      if (payload.ok && (payload.results ?? []).every((item) => item.ok)) setCommand("");
     } catch {
       setResult({ ok: false, error: "Não deu para falar com a IA agora." });
     } finally {
@@ -111,6 +111,7 @@ export function AssistantBoard() {
         <textarea
           id="assistant-command"
           rows={5}
+          maxLength={400}
           value={command}
           onChange={(event) => setCommand(event.target.value)}
           placeholder="Ex.: consulta amanhã 17h e jantar arroz, feijão e carne"
@@ -133,6 +134,7 @@ export function AssistantBoard() {
             </button>
           ) : null}
         </div>
+        <p className="assistant-hint">Ao enviar, o Juntos salva as ações que conseguir entender.</p>
       </form>
 
       {result?.ok ? (
@@ -141,11 +143,11 @@ export function AssistantBoard() {
           <p>{result.summary}</p>
           <ul>
             {(result.results ?? []).map((item, index) => (
-              <li key={`${item.detail}-${index}`}>
+              <li className={item.ok ? undefined : "assistant-result-failure"} key={`${item.detail}-${index}`}>
                 {item.type === "agenda" ? <CalendarCheck2 size={16} /> : null}
                 {item.type === "meal" ? <CookingPot size={16} /> : null}
                 {item.type === "shopping" ? <ShoppingBasket size={16} /> : null}
-                <span>{item.detail}</span>
+                <span>{item.ok ? item.detail : `Não salvo: ${item.detail}`}</span>
               </li>
             ))}
           </ul>

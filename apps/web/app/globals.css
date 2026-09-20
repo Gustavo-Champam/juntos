@@ -723,7 +723,7 @@ a:focus-visible {
   cursor: pointer;
 }
 
-.shopping-row input {
+.shopping-toggle > input {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -751,16 +751,16 @@ a:focus-visible {
   transform: rotate(-45deg);
 }
 
-.shopping-row input:checked + .shopping-check {
+.shopping-toggle > input:checked + .shopping-check {
   border-color: var(--sage-deep);
   background: var(--sage-deep);
 }
 
-.shopping-row input:checked + .shopping-check::after {
+.shopping-toggle > input:checked + .shopping-check::after {
   opacity: 1;
 }
 
-.shopping-row input:focus-visible + .shopping-check {
+.shopping-toggle > input:focus-visible + .shopping-check {
   outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
   outline-offset: 3px;
 }
@@ -2034,4 +2034,175 @@ textarea {
 .leave-section > p {
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+
+/* Product polish */
+.week-actions,
+.shopping-list-toolbar,
+.shopping-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.week-actions .identity-action,
+.week-actions .quiet-button,
+.shopping-list-toolbar .quiet-button,
+.shopping-item-actions .quiet-button {
+  margin-top: 0;
+}
+
+.shopping-list-toolbar {
+  justify-content: space-between;
+  margin: 4px 0 12px;
+}
+
+.shopping-list-toolbar .hide-bought {
+  margin: 0;
+}
+
+.shopping-item-actions {
+  justify-content: flex-end;
+}
+
+.shopping-edit-form {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(90px, 0.7fr) minmax(120px, 0.8fr);
+  gap: 10px;
+  width: 100%;
+  padding: 12px 0 16px 38px;
+}
+
+.shopping-edit-form label,
+.preference-control label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.shopping-edit-form input,
+.shopping-edit-form select,
+.preference-control select {
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.shopping-edit-form .form-actions {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+
+.preferences-section {
+  display: grid;
+  gap: 16px;
+  margin-top: 35px;
+  padding: 22px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.preferences-section h2 {
+  margin: 0;
+  font-family: var(--font-newsreader), Georgia, serif;
+  font-size: 1.65rem;
+  font-weight: 590;
+  letter-spacing: -0.025em;
+}
+
+.preferences-section > div > p:last-child {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.preference-control {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(140px, auto);
+  align-items: end;
+  gap: 10px;
+}
+
+.preference-control > svg {
+  align-self: center;
+  color: var(--sage-deep);
+}
+
+.inline-feedback--success {
+  border-color: color-mix(in srgb, var(--sage-deep) 28%, var(--line));
+  background: var(--sage-soft);
+  color: var(--sage-deep);
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .week-actions > *,
+  .shopping-list-toolbar > * {
+    flex: 1 1 180px;
+  }
+
+  .shopping-edit-form {
+    grid-template-columns: 1fr;
+    padding-left: 0;
+  }
+
+  .shopping-edit-form .form-actions {
+    grid-column: 1;
+  }
+
+  .preference-control {
+    grid-template-columns: auto 1fr;
+  }
+
+  .preference-control select {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+.compact-week-actions {
+  margin: -8px 0 18px;
+}
+
+.conflict-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--clay-soft);
+  color: var(--clay-deep);
+  font-weight: 800;
+}
+
+.assistant-hint {
+  margin: -2px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.assistant-result-failure {
+  color: var(--clay-deep);
 }

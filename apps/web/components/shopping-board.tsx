@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 
 import { addCivilDays, civilToday, formatDayMonth, startOfWeek } from "@/lib/dates";
 import { household } from "@/lib/household-client";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { CATEGORY_LABELS, MEAL_SHORT } from "@/lib/recipes";
 import type { IngredientCategory, MealType } from "@/lib/household-types";
 import type { RecipeSuggestion } from "@/lib/recipe-suggest";
@@ -36,10 +37,11 @@ export function ShoppingBoard() {
   const [loading, setLoading] = useState(true);
   const [itemPending, setItemPending] = useState<string | null>(null);
   const [hideChecked, setHideChecked] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; name: string; quantity: string; category: IngredientCategory } | null>(null);
   const weekEnd = addCivilDays(weekStart, 6);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [list, hints] = await Promise.all([
         household.shopping(weekStart) as Promise<ShoppingItem[]>,
@@ -51,9 +53,12 @@ export function ShoppingBoard() {
     } catch {
       setError("Não foi possível abrir a lista.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [weekStart]);
+
+  const refreshSilently = useCallback(() => { void load(true); }, [load]);
+  useLiveRefresh(refreshSilently);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -150,6 +155,61 @@ export function ShoppingBoard() {
     }
   }
 
+  async function saveEdit(event: FormEvent) {
+    event.preventDefault();
+    if (!editing || !editing.name.trim()) return;
+    setItemPending(editing.id);
+    setError("");
+    try {
+      await household.updateItem(editing);
+      setEditing(null);
+      await load();
+    } catch {
+      setError("Não foi possível editar este item.");
+    } finally {
+      setItemPending(null);
+    }
+  }
+
+  async function copyPreviousItems() {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const previous = (await household.shopping(addCivilDays(weekStart, -7))) as ShoppingItem[];
+      const existing = new Set(items.map((item) => item.name.trim().toLocaleLowerCase("pt-BR")));
+      let copied = 0;
+      for (const item of previous.filter((entry) => entry.source === "manual")) {
+        const key = item.name.trim().toLocaleLowerCase("pt-BR");
+        if (existing.has(key)) continue;
+        await household.addItem({ weekStart, name: item.name, quantity: item.quantity, category: item.category });
+        existing.add(key);
+        copied += 1;
+      }
+      if (!copied) setError(previous.some((item) => item.source === "manual") ? "Os itens manuais da semana anterior já estão aqui." : "A semana anterior não tem itens manuais para repetir.");
+      await load();
+    } catch {
+      setError("Não foi possível repetir os itens da semana anterior.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function resetBought() {
+    if (!bought || pending) return;
+    setPending(true);
+    setError("");
+    try {
+      await household.resetItems(weekStart);
+      setHideChecked(false);
+      await load();
+    } catch {
+      setError("Não foi possível desmarcar os itens comprados.");
+    } finally {
+      setPending(false);
+    }
+  }
+
   const bought = items.filter((item) => item.checked).length;
   const progress = items.length ? Math.round((bought / items.length) * 100) : 0;
 
@@ -198,6 +258,12 @@ export function ShoppingBoard() {
         <button className="identity-action" type="submit" disabled={pending}>Adicionar</button>
       </form>
 
+      <div className="week-actions compact-week-actions">
+        <button type="button" className="quiet-button" disabled={pending} onClick={() => void copyPreviousItems()}>
+          Repetir itens da semana anterior
+        </button>
+      </div>
+
       {items.length === 0 ? (
         <div className="empty-collection">
           <h2>Lista vazia nesta semana</h2>
@@ -209,10 +275,17 @@ export function ShoppingBoard() {
         </div>
       ) : (
         <>
-          <label className="check-inline hide-bought">
-            <input type="checkbox" checked={hideChecked} onChange={(event) => setHideChecked(event.target.checked)} />
-            Esconder o que já compramos
-          </label>
+          <div className="shopping-list-toolbar">
+            <label className="check-inline hide-bought">
+              <input type="checkbox" checked={hideChecked} onChange={(event) => setHideChecked(event.target.checked)} />
+              Esconder o que já compramos
+            </label>
+            {bought > 0 ? (
+              <button type="button" className="quiet-button" disabled={pending} onClick={() => void resetBought()}>
+                Desmarcar comprados
+              </button>
+            ) : null}
+          </div>
           {grouped.length === 0 ? (
             <p className="inline-feedback" role="status">Tudo certo — todos os itens desta semana já foram comprados.</p>
           ) : null}
@@ -243,21 +316,44 @@ export function ShoppingBoard() {
                     <span className="shopping-quantity">{item.quantity}</span>
                   </label>
                   {item.source === "manual" ? (
-                    <button
-                      type="button"
-                      className="quiet-button"
-                      disabled={itemPending === item.id}
-                      aria-label={`Remover ${item.name} da lista`}
-                      onClick={() =>
-                        void updateItem(
-                          item.id,
-                          () => household.removeItem(item.id),
-                          "Não foi possível remover este item.",
-                        )
-                      }
-                    >
-                      {itemPending === item.id ? "…" : "Tirar"}
-                    </button>
+                    <div className="shopping-item-actions">
+                      <button
+                        type="button"
+                        className="quiet-button"
+                        disabled={itemPending === item.id}
+                        onClick={() => setEditing({ id: item.id, name: item.name, quantity: item.quantity, category: item.category })}
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        className="quiet-button"
+                        disabled={itemPending === item.id}
+                        aria-label={`Remover ${item.name} da lista`}
+                        onClick={() =>
+                          void updateItem(
+                            item.id,
+                            () => household.removeItem(item.id),
+                            "Não foi possível remover este item.",
+                          )
+                        }
+                      >
+                        {itemPending === item.id ? "…" : "Tirar"}
+                      </button>
+                    </div>
+                  ) : null}
+                  {editing?.id === item.id ? (
+                    <form className="shopping-edit-form" onSubmit={(event) => void saveEdit(event)}>
+                      <label>Nome<input value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} required /></label>
+                      <label>Quantidade<input value={editing.quantity} onChange={(event) => setEditing({ ...editing, quantity: event.target.value })} /></label>
+                      <label>Setor<select value={editing.category} onChange={(event) => setEditing({ ...editing, category: event.target.value as IngredientCategory })}>
+                        {CATEGORIES.map((cat) => <option key={cat} value={cat}>{CATEGORY_LABELS[cat]}</option>)}
+                      </select></label>
+                      <div className="form-actions">
+                        <button type="submit" className="identity-action" disabled={itemPending === item.id}>Salvar</button>
+                        <button type="button" className="quiet-button" onClick={() => setEditing(null)}>Cancelar</button>
+                      </div>
+                    </form>
                   ) : null}
                 </div>
               ))}

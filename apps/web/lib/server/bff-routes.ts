@@ -181,7 +181,9 @@ const householdOps: Record<string, string> = {
   "meals.clear": "/internal/meals/clear",
   "shopping.list": "/internal/shopping/list",
   "shopping.add": "/internal/shopping/add",
+  "shopping.update": "/internal/shopping/update",
   "shopping.toggle": "/internal/shopping/toggle",
+  "shopping.reset": "/internal/shopping/reset",
   "shopping.remove": "/internal/shopping/remove",
   "shopping.fromRecipe": "/internal/shopping/from-recipe",
   "recipes.suggest": "/internal/recipes/suggest",
@@ -199,6 +201,11 @@ const householdOps: Record<string, string> = {
 export async function householdProxy(request: Request) {
   try {
     assertSameOrigin(request);
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      throw new RequestFailure(415);
+    }
+    const declaredLength = Number(request.headers.get("content-length") ?? "0");
+    if (Number.isFinite(declaredLength) && declaredLength > 24 * 1024) throw new RequestFailure(413);
     const session = sessionFrom(await cookies());
     const payload = (await request.json()) as { op?: string } & Record<string, unknown>;
     const path = householdOps[typeof payload.op === "string" ? payload.op : ""];

@@ -102,6 +102,33 @@ const internalHouseholdRoutes: FastifyPluginAsync<HouseholdRouteDependencies> = 
     }
   });
 
+  app.post("/shopping/update", async (request, reply) => {
+    const authenticated = await withUser(request, reply);
+    if (!authenticated) return;
+    const body = request.body as {
+      id: string;
+      name: string;
+      quantity: string;
+      category: "hortifruti" | "mercearia" | "carnes" | "laticinios" | "outros";
+    };
+    try {
+      await reply.send(await dependencies.householdService.updateShoppingItem(authenticated.user.id, body));
+    } catch (error) {
+      await sendRequestFailure(request, reply, statusOf(error));
+    }
+  });
+
+  app.post("/shopping/reset", async (request, reply) => {
+    const authenticated = await withUser(request, reply);
+    if (!authenticated) return;
+    const body = request.body as { weekStart: string };
+    try {
+      await reply.send(await dependencies.householdService.resetShoppingItems(authenticated.user.id, body.weekStart));
+    } catch (error) {
+      await sendRequestFailure(request, reply, statusOf(error));
+    }
+  });
+
   app.post("/shopping/toggle", async (request, reply) => {
     const authenticated = await withUser(request, reply);
     if (!authenticated) return;

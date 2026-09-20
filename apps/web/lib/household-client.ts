@@ -4,9 +4,7 @@ async function post<T>(op: string, body: Record<string, unknown> = {}): Promise<
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ op, ...body }),
   });
-  if (!response.ok) {
-    throw new Error("request_failed");
-  }
+  if (!response.ok) throw new Error("request_failed");
   return (await response.json()) as T;
 }
 
@@ -16,7 +14,9 @@ export const household = {
   clearMeal: (body: Record<string, unknown>) => post("meals.clear", body),
   shopping: (weekStart: string) => post("shopping.list", { weekStart }),
   addItem: (body: Record<string, unknown>) => post("shopping.add", body),
+  updateItem: (body: Record<string, unknown>) => post("shopping.update", body),
   toggleItem: (id: string, checked: boolean) => post("shopping.toggle", { id, checked }),
+  resetItems: (weekStart: string) => post("shopping.reset", { weekStart }),
   removeItem: (id: string) => post("shopping.remove", { id }),
   fromRecipe: (weekStart: string, recipeId: string) => post("shopping.fromRecipe", { weekStart, recipeId }),
   suggest: (weekStart: string) => post("recipes.suggest", { weekStart }),

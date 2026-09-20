@@ -36,6 +36,10 @@ export function buildApp(options: BuildAppOptions) {
     logController: new LogController({ disableRequestLogging: true }),
   });
 
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header("X-Request-Id", request.id);
+  });
+
   app.register(cors, {
     origin: options.webOrigin,
     credentials: true,

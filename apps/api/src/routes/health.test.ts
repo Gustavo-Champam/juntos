@@ -18,6 +18,7 @@ describe("GET /health", () => {
     const payload = response.json();
 
     expect(response.statusCode).toBe(200);
+    expect(response.headers["x-request-id"]).toBeTruthy();
     expect(healthResponseSchema.parse(payload)).toEqual({
       status: "ok",
       service: "juntos-api",

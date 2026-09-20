@@ -67,6 +67,20 @@ type ItemRow = {
   checked: boolean;
 };
 
+const INGREDIENT_CATEGORIES = new Set<IngredientCategory>([
+  "hortifruti",
+  "mercearia",
+  "carnes",
+  "laticinios",
+  "outros",
+]);
+
+function validShoppingInput(input: { name?: unknown; quantity?: unknown; category?: unknown }): asserts input is { name: string; quantity: string; category: IngredientCategory } {
+  if (typeof input.name !== "string" || typeof input.quantity !== "string" || !INGREDIENT_CATEGORIES.has(input.category as IngredientCategory)) {
+    throw new HouseholdInputError();
+  }
+}
+
 const globalRate = globalThis as typeof globalThis & {
   __juntosAiStamp__?: Map<string, number>;
 };
@@ -303,6 +317,7 @@ export class HouseholdService {
     userId: string,
     input: { weekStart: string; name: string; quantity: string; category: IngredientCategory },
   ): Promise<ShoppingItem> {
+    validShoppingInput(input);
     const name = input.name.trim();
     if (!name) throw new HouseholdInputError("Diga o que vocês precisam comprar.");
     return withMemberTransaction(this.database, userId, async (client, spaceId) => {
@@ -326,6 +341,38 @@ export class HouseholdService {
         [id],
       );
       return mapItem(rows.rows[0]!);
+    });
+  }
+
+  async updateShoppingItem(
+    userId: string,
+    input: { id: string; name: string; quantity: string; category: IngredientCategory },
+  ): Promise<ShoppingItem> {
+    validShoppingInput(input);
+    const name = input.name.trim();
+    if (!name) throw new HouseholdInputError("Diga o nome do item.");
+    return withMemberTransaction(this.database, userId, async (client, spaceId) => {
+      const rows = await client.query<ItemRow>(
+        `UPDATE shopping_items
+         SET name = $1, quantity = $2, category = $3, updated_by = $4, updated_at = now()
+         WHERE id = $5 AND space_id = $6 AND source = 'manual'
+         RETURNING id, name, quantity, category, note, source, ingredient_key, checked`,
+        [name.slice(0, 80), input.quantity.trim().slice(0, 40), input.category, userId, input.id, spaceId],
+      );
+      if (!rows.rows[0]) throw new SharedDataError(404);
+      return mapItem(rows.rows[0]);
+    });
+  }
+
+  async resetShoppingItems(userId: string, weekStartRaw: string) {
+    return withMemberTransaction(this.database, userId, async (client, spaceId) => {
+      const weekStart = parseCivilDate(weekStartRaw);
+      const result = await client.query(
+        `UPDATE shopping_items SET checked = false, updated_by = $1, updated_at = now()
+         WHERE space_id = $2 AND week_start = $3 AND checked = true`,
+        [userId, spaceId, weekStart],
+      );
+      return { ok: true as const, updated: result.rowCount ?? 0 };
     });
   }
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { Clock3, CookingPot, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Clock3, CookingPot, Copy, Sparkles, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 
 import { addCivilDays, civilToday, formatDayMonth, formatWeekdayShort, startOfWeek } from "@/lib/dates";
 import { household } from "@/lib/household-client";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { MEAL_LABELS, MEAL_SHORT, RECIPES, recipesFor, type Recipe } from "@/lib/recipes";
 import { foldName, type RecipeSuggestion } from "@/lib/recipe-suggest";
 import type { MealType } from "@/lib/household-types";
@@ -29,6 +30,7 @@ export function MealsPlanner() {
   const [picking, setPicking] = useState<{ date: string; mealType: MealType } | null>(null);
   const [error, setError] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  const [weekBusy, setWeekBusy] = useState(false);
   const [prefs, setPrefs] = useState({ breakfast: "07:15", lunch: "12:30", dinner: "19:00" });
   const weekEnd = addCivilDays(weekStart, 6);
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addCivilDays(weekStart, index)), [weekStart]);
@@ -42,6 +44,9 @@ export function MealsPlanner() {
       setError("Não foi possível carregar o cardápio.");
     }
   }, [weekStart, weekEnd]);
+
+  const refreshSilently = useCallback(() => { void load(); }, [load]);
+  useLiveRefresh(refreshSilently);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
@@ -94,6 +99,53 @@ export function MealsPlanner() {
       await load();
     } catch {
       setError("Não deu para limpar essa refeição.");
+    }
+  }
+
+  async function copyPreviousWeek() {
+    if (weekBusy) return;
+    setWeekBusy(true);
+    setError("");
+    try {
+      const previousStart = addCivilDays(weekStart, -7);
+      const previousEnd = addCivilDays(previousStart, 6);
+      const previous = (await household.meals(previousStart, previousEnd)) as PlannedMeal[];
+      const occupied = new Set(meals.map((meal) => `${meal.date}:${meal.mealType}`));
+      let copied = 0;
+      for (const meal of previous) {
+        const targetDate = addCivilDays(meal.date, 7);
+        if (occupied.has(`${targetDate}:${meal.mealType}`)) continue;
+        await household.saveMeal({
+          date: targetDate,
+          mealType: meal.mealType,
+          recipeId: meal.recipeId,
+          title: meal.title,
+          weekStart,
+          time: meal.time ?? prefs[meal.mealType],
+        });
+        occupied.add(`${targetDate}:${meal.mealType}`);
+        copied += 1;
+      }
+      if (!copied) setError(previous.length ? "A semana atual já está preenchida nesses horários." : "A semana anterior não tem refeições para copiar.");
+      await load();
+    } catch {
+      setError("Não foi possível copiar a semana anterior.");
+    } finally {
+      setWeekBusy(false);
+    }
+  }
+
+  async function clearWeek() {
+    if (!meals.length || weekBusy || !window.confirm("Limpar todas as refeições desta semana?")) return;
+    setWeekBusy(true);
+    setError("");
+    try {
+      for (const meal of meals) await household.clearMeal({ date: meal.date, mealType: meal.mealType, weekStart });
+      await load();
+    } catch {
+      setError("Não foi possível limpar o cardápio da semana.");
+    } finally {
+      setWeekBusy(false);
     }
   }
 
@@ -173,11 +225,19 @@ export function MealsPlanner() {
       </form>
 
       <div className="meals-toolbar">
-        <button className="identity-action" type="button" onClick={() => void fillWeekWithAi()} disabled={aiBusy}>
-          <Sparkles size={16} aria-hidden="true" />
-          {aiBusy ? "Montando…" : "Sugerir a semana com IA"}
-        </button>
-        <p>A IA só preenche o que ainda está vazio. Vocês trocam qualquer refeição depois.</p>
+        <div className="week-actions" aria-label="Ações do cardápio">
+          <button className="identity-action" type="button" onClick={() => void fillWeekWithAi()} disabled={aiBusy || weekBusy}>
+            <Sparkles size={16} aria-hidden="true" />
+            {aiBusy ? "Montando…" : "Sugerir com IA"}
+          </button>
+          <button className="quiet-button" type="button" onClick={() => void copyPreviousWeek()} disabled={weekBusy}>
+            <Copy size={15} aria-hidden="true" /> Copiar semana anterior
+          </button>
+          <button className="quiet-button" type="button" onClick={() => void clearWeek()} disabled={weekBusy || meals.length === 0}>
+            <Trash2 size={15} aria-hidden="true" /> Limpar semana
+          </button>
+        </div>
+        <p>A IA preenche apenas espaços vazios; copiar a semana anterior também preserva o que vocês já montaram.</p>
       </div>
       {error ? <p role="alert">{error}</p> : null}
 
@@ -287,6 +347,7 @@ function MealPicker({
   const [ai, setAi] = useState<RecipeSuggestion[]>([]);
   const [aiError, setAiError] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
+  const dialogRef = useRef<HTMLElement>(null);
 
   const recipes = useMemo(() => {
     const needle = foldName(search);
@@ -321,16 +382,39 @@ function MealPicker({
   }
 
   useEffect(() => {
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const timer = window.setTimeout(() => dialogRef.current?.querySelector<HTMLElement>("input, button")?.focus(), 0);
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => element.offsetParent !== null);
+      if (!focusable.length) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     };
     document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
+    };
   }, [onClose]);
 
   return (
     <div className="sheet-backdrop" role="presentation" onClick={onClose}>
       <section
+        ref={dialogRef}
         className="editor-sheet sheet-card"
         role="dialog"
         aria-modal="true"

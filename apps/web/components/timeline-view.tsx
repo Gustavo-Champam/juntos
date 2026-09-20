@@ -12,8 +12,9 @@ import {
   Salad,
   Sparkles,
   UsersRound,
+  X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import { buildTimeline } from "@/features/timeline/build-timeline";
@@ -24,6 +25,7 @@ import type {
   TimelineItem,
 } from "@/features/timeline/types";
 import { loadDay } from "@/lib/day-load";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 
 type TimelineViewProps = {
   initialDate: string;
@@ -113,6 +115,7 @@ export function TimelineView({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
+  const addDialogRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -147,6 +150,39 @@ export function TimelineView({
       window.clearTimeout(timer);
     };
   }, [selectedDate, initialDate, seedEvents, seedMeals, reloadKey]);
+
+  const refreshSilently = useCallback(() => {
+    void loadDay(selectedDate).then((day) => {
+      setEvents(day.events);
+      setMeals(day.meals);
+    }).catch(() => undefined);
+  }, [selectedDate]);
+  useLiveRefresh(refreshSilently);
+  useEffect(() => {
+    if (!adding) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const timer = window.setTimeout(() => addDialogRef.current?.querySelector<HTMLElement>("button, a")?.focus(), 0);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); setAdding(false); return; }
+      if (event.key !== "Tab" || !addDialogRef.current) return;
+      const focusable = [...addDialogRef.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])')];
+      if (!focusable.length) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(timer);
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+      previousFocus?.focus();
+    };
+  }, [adding]);
+
   const timeline = useMemo(
     () => buildTimeline({ date: selectedDate, events, meals }),
     [events, meals, selectedDate],
@@ -244,7 +280,8 @@ export function TimelineView({
       </button>
       {adding ? (
         <div className="sheet-backdrop" role="presentation" onClick={() => setAdding(false)}>
-          <section className="editor-sheet sheet-card" role="dialog" aria-modal="true" aria-labelledby="add-title" onClick={(event) => event.stopPropagation()}>
+          <section ref={addDialogRef} className="editor-sheet sheet-card" role="dialog" aria-modal="true" aria-labelledby="add-title" onClick={(event) => event.stopPropagation()}>
+            <button className="sheet-close" type="button" aria-label="Fechar" onClick={() => setAdding(false)}><X size={18} aria-hidden="true" /></button>
             <h2 id="add-title">O que vocês querem acrescentar?</h2>
             <p className="picker-lead">A rotina junta compromissos e refeições do mesmo dia.</p>
             <div className="add-choices">

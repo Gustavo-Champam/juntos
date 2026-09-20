@@ -46,6 +46,8 @@ export function resolveSpokenDate(text: string, today = civilToday()): string | 
   if (/\bhoje\b/.test(folded)) return today;
   if (/\bdepois de amanha\b/.test(folded)) return addCivilDays(today, 2);
   if (/\bamanha\b/.test(folded)) return addCivilDays(today, 1);
+  const relative = folded.match(/\bdaqui(?:\s+a)?\s+(\d{1,2})\s+dias?\b/);
+  if (relative) return addCivilDays(today, Math.min(60, Number(relative[1])));
   for (const [name, day] of Object.entries(WEEKDAYS)) {
     if (new RegExp(`\\b${name}\\b`).test(folded)) return nextWeekday(today, day);
   }
@@ -140,6 +142,13 @@ function mealTypeFrom(text: string): MealType | null {
   return null;
 }
 
+function shoppingPart(part: string): { name: string; quantity: string } {
+  const cleaned = part.replace(/\bna lista\b/g, "").trim();
+  const measured = cleaned.match(/^(\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|litros?|unidades?|un|pacotes?|caixas?))\s+(?:de\s+)?(.+)$/);
+  if (!measured) return { name: cleaned, quantity: "" };
+  return { name: measured[2]!.trim(), quantity: measured[1]!.replace(",", ".") };
+}
+
 function parseShopping(folded: string): AssistantAction[] {
   const match = folded.match(
     /\b(?:coloca|poe|bota|adiciona|compra|comprar|falta|precisamos de|precisa de)\s+(.+?)(?:\s+na lista)?(?=\s+e (?:que |a janta|o jantar|o almoco|a consulta)|$)/,
@@ -149,10 +158,10 @@ function parseShopping(folded: string): AssistantAction[] {
   if (!raw) return [];
   return raw
     .split(/\s*,\s*|\s+e\s+/)
-    .map((part) => part.replace(/\bna lista\b/g, "").trim())
-    .filter((part) => part.length > 1 && !AGENDA_HINT.test(part) && !/^(hoje|amanha|depois|que)$/.test(part))
+    .map(shoppingPart)
+    .filter((part) => part.name.length > 1 && !AGENDA_HINT.test(part.name) && !/^(hoje|amanha|depois|que)$/.test(part.name))
     .slice(0, 8)
-    .map((name) => ({ type: "shopping" as const, name: name.slice(0, 80), quantity: "", category: guessCategory(name) }));
+    .map(({ name, quantity }) => ({ type: "shopping" as const, name: name.slice(0, 80), quantity: quantity.slice(0, 40), category: guessCategory(name) }));
 }
 
 export function parseAssistantCommand(text: string, today = civilToday()): AssistantAction[] {
