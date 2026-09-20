@@ -142,9 +142,9 @@ export function MealsPlanner() {
 
       <div className="toolbar">
         <div className="day-controls" aria-label="Semana">
-          <button type="button" onClick={() => setWeekStart((date) => addCivilDays(date, -7))}>‹</button>
-          <button type="button" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
-          <button type="button" onClick={() => setWeekStart((date) => addCivilDays(date, 7))}>›</button>
+          <button type="button" aria-label="Semana anterior" onClick={() => setWeekStart((date) => addCivilDays(date, -7))}>‹</button>
+          <button type="button" aria-label="Voltar para esta semana" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
+          <button type="button" aria-label="Próxima semana" onClick={() => setWeekStart((date) => addCivilDays(date, 7))}>›</button>
         </div>
         <p className="toolbar-label">
           {formatDayMonth(weekStart)} — {formatDayMonth(weekEnd)}

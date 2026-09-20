@@ -11,16 +11,31 @@ function allowed(): boolean {
   return typeof Notification !== "undefined" && Notification.permission === "granted";
 }
 
+function readSeen(): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
 function remember(id: string) {
-  const raw = sessionStorage.getItem(KEY);
-  const seen = new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  const seen = readSeen();
   seen.add(id);
   sessionStorage.setItem(KEY, JSON.stringify([...seen]));
 }
 
 function already(id: string) {
-  const raw = sessionStorage.getItem(KEY);
-  return raw ? (JSON.parse(raw) as string[]).includes(id) : false;
+  return readSeen().has(id);
+}
+
+function localMealTimestamp(date: string, time: string): number {
+  const [year, month, day] = date.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  if (![year, month, day, hour, minute].every(Number.isFinite)) return Number.NaN;
+  return new Date(year!, month! - 1, day!, hour!, minute!, 0, 0).getTime();
 }
 
 export function RemindersHost() {
@@ -58,7 +73,7 @@ export function RemindersHost() {
         }
         for (const meal of meals) {
           if (!meal.time) continue;
-          const at = new Date(`${today}T${meal.time}:00-03:00`).getTime();
+          const at = localMealTimestamp(today, meal.time);
           if (at - now > 0 && at - now < 15 * 60 * 1000 && !already(meal.id)) {
             new Notification("Juntos", { body: `Hora de: ${meal.title}` });
             remember(meal.id);
@@ -86,7 +101,7 @@ export function RemindersHost() {
   if (!prompt) return null;
 
   return (
-    <div className="reminder-banner">
+    <div className="reminder-banner" role="region" aria-label="Ativar lembretes">
       <p>Avisar no celular 15 minutos antes dos compromissos e refeições?</p>
       <div className="slot-actions">
         <button type="button" className="identity-action" onClick={() => void enable()}>Sim, avisar</button>

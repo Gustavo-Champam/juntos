@@ -53,6 +53,7 @@ export function AppShell({ children, currentPath = "/", user, space }: AppShellP
           className="profile-button"
           href="/perfil"
           aria-label="Abrir perfil e configurações"
+          aria-current={currentPath === "/perfil" ? "page" : undefined}
         >
           <span className="profile-pair">
             <span className="profile-user-avatar" aria-hidden={user?.avatarUrl ? undefined : true}>

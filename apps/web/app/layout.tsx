@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { Manrope, Newsreader } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
@@ -15,17 +15,25 @@ const newsreader = Newsreader({
 });
 
 export const metadata: Metadata = {
-  title: "Juntos",
-  description:
-    "Agenda, refeições e compras compartilhadas para organizar a vida a dois.",
+  title: {
+    default: "Juntos",
+    template: "%s · Juntos",
+  },
+  applicationName: "Juntos",
+  description: "Agenda, refeições e compras compartilhadas para organizar a vida a dois.",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Juntos", statusBarStyle: "default" },
+  formatDetection: { telephone: false },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f4f1e9",
+  colorScheme: "light",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html
-      lang="pt-BR"
-      className={`${manrope.variable} ${newsreader.variable}`}
-    >
+    <html lang="pt-BR" className={`${manrope.variable} ${newsreader.variable}`}>
       <body>
         {children}
         <ServiceWorkerRegister />
