@@ -74,14 +74,18 @@ Crie o projeto a partir deste repositório e configure:
 A instalação deve usar o `package-lock.json` e os workspaces declarados no
 `package.json` da raiz, pois o frontend também consome `packages/contracts`.
 
-## Publicar a API e o banco no Render
+## Publicar a API no Render com PostgreSQL externo
 
-Use **New > Blueprint** e selecione este repositório. O `render.yaml` cria:
+Crie um projeto PostgreSQL no [Neon](https://neon.com/) na região mais próxima da API.
+Use a conexão direta para a API e as migrações. Copie a URL sem a parte iniciada
+por `?` (como `sslmode` e `channel_binding`). A API configura TLS via
+`DATABASE_SSL=true` e valida o certificado do Neon. Guarde a URL apenas no
+campo secreto `DATABASE_URL` do serviço. Nunca a inclua no Git.
 
-- o serviço Node `juntos-api`;
-- o banco PostgreSQL `juntos-db`;
-- a ligação segura de `DATABASE_URL`;
-- a verificação de saúde em `/health`.
+No Render, selecione **New > Blueprint** e este repositório. O arquivo
+`render.yaml` cria a API `juntos-api` com verificação de saúde em `/health`.
+Em serviços existentes, atualize `DATABASE_URL` diretamente no painel do
+serviço. A sincronização do Blueprint preserva o valor configurado.
 
 Antes da primeira publicação, preencha no Render os valores secretos:
 `INTERNAL_PROXY_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
@@ -104,11 +108,11 @@ em nenhum arquivo do repositório.
 O comando de início aplica migrações idempotentes antes de iniciar a API. Isso
 é necessário porque o plano Free do Render não oferece comando de pré-publicação.
 
-O Blueprint começa nos planos gratuitos para não gerar cobrança automática.
-Nesse plano, a API pode levar cerca de um minuto para acordar após 15 minutos
-sem acesso, e o PostgreSQL gratuito expira 30 dias após a criação. Antes de
-guardar dados reais do casal, atualize o banco para um plano persistente com
-backup ou migre os dados para outro PostgreSQL gerenciado.
+A API gratuita pode demorar para acordar após um período de inatividade.
+O plano gratuito do Neon não tem prazo fixo de expiração e possui limites de
+uso. Mantenha backups. As migrações criam as tabelas sem copiar registros de
+outro banco. Para trocar um banco com dados, suspenda as gravações, faça um
+backup, restaure e valide os registros no destino antes de alterar a conexão.
 
 ## Variáveis de ambiente
 
@@ -120,7 +124,7 @@ backup ou migre os dados para outro PostgreSQL gerenciado.
 | `GOOGLE_CLIENT_SECRET` | Render | Segredo OAuth; nunca vai para a Vercel ou Git |
 | `GOOGLE_REDIRECT_URI` | Vercel e Render | Callback exato do login, igual nos dois serviços |
 | `WEB_ORIGIN` | Render | Origem exata permitida pelo CORS |
-| `DATABASE_URL` | Render | Injetada automaticamente pelo banco do Blueprint |
+| `DATABASE_URL` | Render | URL privada de conexão direta com o PostgreSQL externo |
 | `HOST` e `PORT` | local/Render | Interface e porta usadas pela API |
 | `NODE_ENV` | ambos | Ambiente de execução |
 
