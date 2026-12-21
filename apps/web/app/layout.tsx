@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Manrope, Newsreader } from "next/font/google";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import "./globals.css";
+import "./rotina.css";
 
 const manrope = Manrope({
   variable: "--font-manrope",

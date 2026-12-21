@@ -1,0 +1,107 @@
+.day-view .day-heading {
+  border: 0;
+  padding-bottom: 18px;
+}
+
+.routine-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: clamp(2px, 1vw, 10px);
+  margin-bottom: 8px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+
+.routine-week button {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 9px 0 6px;
+  background: transparent;
+  border: 0;
+  border-radius: 15px;
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.routine-week strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.routine-week button::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  background: transparent;
+  border-radius: 50%;
+}
+.routine-week button[aria-current]::after { background: currentColor; }
+.routine-week button:hover { background: var(--sage-soft); }
+.routine-week button[aria-pressed="true"] { background: var(--sage-deep); color: white; }
+
+.meal-day { scroll-margin-top: 90px; }
+.meal-day[data-selected="true"] {
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--sage);
+  outline-offset: 3px;
+  background: var(--surface);
+}
+
+.shopping-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 18px 0 8px;
+}
+.shopping-tools label {
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--sage-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+.shopping-tools input {
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+}
+.shopping-tools button { flex: 1 0 auto; }
+.shopping-tools button:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 480px) {
+  .routine-week button { font-size: 11px; }
+  .day-view .day-controls { margin-top: 12px; }
+}
+
+/* A backdrop filter on the header traps the fixed tab bar inside it. */
+@media (max-width: 820px) {
+  .app-shell .shell-header {
+    backdrop-filter: none;
+    background: var(--paper);
+  }
+  .collection-view .add-item-row {
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 32%);
+  }
+  .add-item-row input, .add-item-row select, .add-item-row button,
+  .times-row label, .times-row input {
+    width: 100%;
+    min-width: 0;
+  }
+  .times-row input { padding-inline: 4px; }
+  .collection-view .toolbar { align-items: center; gap: 8px; }
+  .collection-view .toolbar .day-controls { margin-top: 0; }
+}
+@media (max-width: 440px) {
+  .collection-view .toolbar { flex-direction: column-reverse; align-items: stretch; }
+  .collection-view .toolbar .day-controls { width: 100%; justify-content: space-between; }
+  .collection-view .toolbar-label { text-align: center; }
+}

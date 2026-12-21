@@ -24,6 +24,7 @@ import type {
   PlannedMeal,
   TimelineItem,
 } from "@/features/timeline/types";
+import { addCivilDays, formatWeekdayShort, startOfWeek } from "@/lib/dates";
 import { loadDay } from "@/lib/day-load";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 
@@ -53,16 +54,6 @@ function formatDateTitle(date: string): string {
   }).format(new Date(`${date}T12:00:00`));
 
   return formatted.charAt(0).toUpperCase() + formatted.slice(1);
-}
-
-function shiftDate(date: string, amount: number): string {
-  const nextDate = new Date(`${date}T12:00:00`);
-  nextDate.setDate(nextDate.getDate() + amount);
-
-  const year = nextDate.getFullYear();
-  const month = String(nextDate.getMonth() + 1).padStart(2, "0");
-  const day = String(nextDate.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }
 
 function formatTime(startsAt: string): string {
@@ -114,23 +105,24 @@ export function TimelineView({
   const [meals, setMeals] = useState(seedMeals);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const requestId = useRef(0);
   const [reloadKey, setReloadKey] = useState(0);
   const addDialogRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const id = ++requestId.current;
     const timer = window.setTimeout(() => {
       setLoading(true);
       setLoadError("");
       void loadDay(selectedDate)
       .then((day) => {
-        if (!cancelled) {
+        if (id === requestId.current) {
           setEvents(day.events);
           setMeals(day.meals);
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (id === requestId.current) {
           if (selectedDate === initialDate) {
             setEvents(seedEvents);
             setMeals(seedMeals);
@@ -142,21 +134,25 @@ export function TimelineView({
         }
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (id === requestId.current) setLoading(false);
       });
     }, 0);
     return () => {
-      cancelled = true;
+      requestId.current++;
       window.clearTimeout(timer);
     };
   }, [selectedDate, initialDate, seedEvents, seedMeals, reloadKey]);
 
   const refreshSilently = useCallback(() => {
+    if (loading) return;
+    const id = ++requestId.current;
     void loadDay(selectedDate).then((day) => {
+      if (id !== requestId.current) return;
+      setLoadError("");
       setEvents(day.events);
       setMeals(day.meals);
     }).catch(() => undefined);
-  }, [selectedDate]);
+  }, [selectedDate, loading]);
   useLiveRefresh(refreshSilently);
   useEffect(() => {
     if (!adding) return;
@@ -188,6 +184,10 @@ export function TimelineView({
     [events, meals, selectedDate],
   );
 
+  const monday = startOfWeek(selectedDate);
+  const eventCount = timeline.filter((item) => item.kind === "event").length;
+  const mealCount = timeline.length - eventCount;
+
   return (
     <section className="day-view" aria-labelledby="day-title" aria-busy={loading}>
       <div className="day-heading">
@@ -197,7 +197,7 @@ export function TimelineView({
             {formatDateTitle(selectedDate)}
           </h1>
           <p className="day-subtitle">
-            Tudo em ordem, do primeiro café ao fim da noite.
+            {eventCount} {eventCount === 1 ? "compromisso" : "compromissos"} · {mealCount} {mealCount === 1 ? "refeição" : "refeições"}
           </p>
         </div>
 
@@ -205,7 +205,7 @@ export function TimelineView({
           <button
             type="button"
             aria-label="Dia anterior"
-            onClick={() => setSelectedDate((date) => shiftDate(date, -1))}
+            onClick={() => setSelectedDate((date) => addCivilDays(date, -1))}
           >
             <ChevronLeft size={20} aria-hidden="true" />
           </button>
@@ -215,11 +215,30 @@ export function TimelineView({
           <button
             type="button"
             aria-label="Próximo dia"
-            onClick={() => setSelectedDate((date) => shiftDate(date, 1))}
+            onClick={() => setSelectedDate((date) => addCivilDays(date, 1))}
           >
             <ChevronRight size={20} aria-hidden="true" />
           </button>
         </div>
+      </div>
+
+      <div className="routine-week" role="group" aria-label="Dias da semana">
+        {Array.from({ length: 7 }, (_, index) => {
+          const date = addCivilDays(monday, index);
+          return (
+            <button
+              key={date}
+              type="button"
+              aria-label={formatDateTitle(date)}
+              aria-current={date === initialDate ? "date" : undefined}
+              aria-pressed={selectedDate === date}
+              onClick={() => setSelectedDate(date)}
+            >
+              <span>{formatWeekdayShort(date)}</span>
+              <strong>{Number(date.slice(-2))}</strong>
+            </button>
+          );
+        })}
       </div>
 
       {loadError ? (
@@ -262,7 +281,7 @@ export function TimelineView({
             </li>
           ))}
         </ol>
-      ) : (
+      ) : loading || loadError ? null : (
         <div className="empty-day">
           <span aria-hidden="true">
             <Clock3 size={22} />
@@ -283,11 +302,11 @@ export function TimelineView({
           <section ref={addDialogRef} className="editor-sheet sheet-card" role="dialog" aria-modal="true" aria-labelledby="add-title" onClick={(event) => event.stopPropagation()}>
             <button className="sheet-close" type="button" aria-label="Fechar" onClick={() => setAdding(false)}><X size={18} aria-hidden="true" /></button>
             <h2 id="add-title">O que vocês querem acrescentar?</h2>
-            <p className="picker-lead">A rotina junta compromissos e refeições do mesmo dia.</p>
+            <p className="picker-lead">{formatDateTitle(selectedDate)}</p>
             <div className="add-choices">
               <Link className="identity-action" href="/pedir">Pedir à IA</Link>
-              <Link className="quiet-button" href="/agenda">Compromisso na agenda</Link>
-              <Link className="quiet-button" href="/comidas">Refeição no cardápio</Link>
+              <Link className="quiet-button" href={`/agenda?dia=${selectedDate}`}>Compromisso na agenda</Link>
+              <Link className="quiet-button" href={`/comidas?dia=${selectedDate}#dia-${selectedDate}`}>Refeição no cardápio</Link>
               <button className="quiet-button" type="button" onClick={() => setAdding(false)}>Agora não</button>
             </div>
           </section>

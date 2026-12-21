@@ -55,3 +55,12 @@ describe("TimelineView", () => {
     expect(screen.getByText("Dia livre por enquanto")).toBeInTheDocument();
   });
 });
+
+it("keeps the chosen day in both planning shortcuts", () => {
+  render(<TimelineView initialDate={demoDate} events={demoEvents} meals={demoMeals} />);
+  fireEvent.click(screen.getByRole("button", { name: "Domingo, 6 de setembro" }));
+  expect(screen.getByRole("button", { pressed: true })).toHaveAccessibleName("Domingo, 6 de setembro");
+  fireEvent.click(screen.getByRole("button", { name: "Adicionar à rotina" }));
+  expect(screen.getByRole("link", { name: "Compromisso na agenda" })).toHaveAttribute("href", "/agenda?dia=2026-09-06");
+  expect(screen.getByRole("link", { name: "Refeição no cardápio" })).toHaveAttribute("href", "/comidas?dia=2026-09-06#dia-2026-09-06");
+});
