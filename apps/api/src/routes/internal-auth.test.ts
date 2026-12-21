@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 
 import { DataType, newDb } from "pg-mem";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { buildApp } from "../app.js";
 import { applyMigrations } from "../db/migration-runner.js";
@@ -92,6 +92,14 @@ afterEach(async () => {
 });
 
 describe("internal authentication routes", () => {
+  it("reports unavailable storage separately from an invalid Google login", async () => {
+    const { app, pool } = await createTestApp();
+    vi.spyOn(pool, "query").mockRejectedValueOnce(new Error("private connection details"));
+    const response = await exchange(app);
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: "request_failed" });
+  });
+
   it("exchanges identity, bootstraps from the session, and revokes on logout without exposing secrets", async () => {
     const { app, pool } = await createTestApp();
 

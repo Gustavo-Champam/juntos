@@ -23,8 +23,15 @@ export function createPool(databaseUrl: string, ssl: boolean): Pool {
     }
   }
 
-  return new Pool({
+  const pool = new Pool({
     connectionString: databaseUrl,
+    connectionTimeoutMillis: 10_000,
     ssl: ssl ? { rejectUnauthorized: false } : false,
   });
+
+  // pg removes the broken idle client. An unhandled error would terminate Node.
+  pool.on("error", () => {
+    console.error(JSON.stringify({ event: "postgres_idle_client_error" }));
+  });
+  return pool;
 }

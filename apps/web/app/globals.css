@@ -2206,3 +2206,46 @@ textarea:focus-visible {
 .assistant-result-failure {
   color: var(--clay-deep);
 }
+
+.login-card {
+  padding: clamp(20px, 5vw, 42px);
+  border: 1px solid var(--line);
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: 0 18px 50px rgb(55 50 35 / 7%);
+}
+
+.login-card h1 { margin-top: 14px; text-wrap: balance; }
+.login-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+  margin: 26px 0;
+  padding: 0;
+  list-style: none;
+  color: var(--sage-deep);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.login-features li, .login-card .identity-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.login-features svg { width: 19px; color: var(--clay-deep); }
+.login-card .identity-action { width: 100%; min-height: 52px; }
+.login-card .identity-note { justify-content: center; }
+.login-card .identity-note svg { flex: none; }
+.login-card .login-alert {
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--clay-soft);
+}
+
+@media (max-width: 480px) {
+  .login-features { justify-content: space-between; gap: 8px; font-size: 13px; }
+  .login-features li { flex-direction: column; }
+}

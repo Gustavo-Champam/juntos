@@ -55,7 +55,48 @@ describe("OAuth routes", () => {
       headers: { accept: "text/html" },
     }));
     expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(`${origin}/entrar?erro=login`);
+    expect(response.headers.get("location")).toBe(`${origin}/entrar?erro=indisponivel`);
+  });
+
+  it("switches to the callback host before writing cookies and drops arbitrary parameters", async () => {
+    const response = await start(new Request("https://alias.example/api/auth/google/start?returnTo=https://other.example&code=private"));
+    expect(response.headers.get("location")).toBe(origin + "/api/auth/google/start");
+    expect(jar.writes).toHaveLength(0);
+  });
+
+  it.each(["http://other.example", "https://user@other.example", "https://other.example/path"])("rejects an invalid callback origin %s", async (host) => {
+    vi.stubEnv("GOOGLE_REDIRECT_URI", host + "/api/auth/google/callback");
+    expect((await start(new Request(origin + "/api/auth/google/start"))).status).toBe(503);
+    expect(jar.writes).toHaveLength(0);
+  });
+
+  it("resumes an invitation after cancelling and retrying without exposing callback data", async () => {
+    const attempt = createOAuthAttempt(jar, key, Date.now(), "/convite?retomar=1");
+    const result = await callback(new Request(origin + "/api/auth/google/callback?error=access_denied&state=" + attempt.state, {
+      headers: { accept: "text/html" },
+    }));
+    expect(result.headers.get("location")).toBe(origin + "/entrar?erro=cancelado&retomar=1");
+    expect(jar.get("oauth")).toBeUndefined();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("reports API outages without issuing a session", async () => {
+    jar = cookieJar();
+    const attempt = createOAuthAttempt(jar, key);
+    fetcher.mockResolvedValue(new Response(null, { status: 503 }));
+    const result = await callback(new Request(origin + "/api/auth/google/callback?code=private&state=" + attempt.state, {
+      headers: { accept: "text/html" },
+    }));
+    expect(result.headers.get("location")).toBe(origin + "/entrar?erro=indisponivel");
+    expect(jar.get("id")).toBeUndefined();
+  });
+
+  it("handles loopback URLs normalized by Next without redirecting in a loop", async () => {
+    vi.stubEnv("GOOGLE_REDIRECT_URI", "http://127.0.0.1:3000/api/auth/google/callback");
+    const result = await start(new Request("http://localhost:3000/api/auth/google/start", {
+      headers: { host: "127.0.0.1:3000" },
+    }));
+    expect(new URL(result.headers.get("location")!).hostname).toBe("accounts.google.com");
   });
 
   it("starts Google login with state, nonce and S256 and private ten-minute cookies", async () => {
