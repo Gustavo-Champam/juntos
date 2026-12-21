@@ -1,6 +1,6 @@
 "use client";
 
-import { Clock3, ShoppingBasket, Sparkles } from "lucide-react";
+import { Clock3, Copy, Search, ShoppingBasket, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 
@@ -9,7 +9,7 @@ import { household } from "@/lib/household-client";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { CATEGORY_LABELS, MEAL_SHORT } from "@/lib/recipes";
 import type { IngredientCategory, MealType } from "@/lib/household-types";
-import type { RecipeSuggestion } from "@/lib/recipe-suggest";
+import { foldName, type RecipeSuggestion } from "@/lib/recipe-suggest";
 
 type ShoppingItem = {
   id: string;
@@ -26,6 +26,16 @@ const CATEGORIES: IngredientCategory[] = ["hortifruti", "mercearia", "carnes", "
 export function ShoppingBoard() {
   const today = civilToday();
   const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
+  return <WeeklyShopping key={weekStart} weekStart={weekStart} today={today} setWeekStart={setWeekStart} />;
+}
+
+function WeeklyShopping({ weekStart, today, setWeekStart }: {
+  weekStart: string;
+  today: string;
+  setWeekStart: (value: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [suggestions, setSuggestions] = useState<RecipeSuggestion[]>([]);
   const [aiNote, setAiNote] = useState("");
@@ -45,7 +55,7 @@ export function ShoppingBoard() {
     try {
       const [list, hints] = await Promise.all([
         household.shopping(weekStart) as Promise<ShoppingItem[]>,
-        household.suggest(weekStart) as Promise<RecipeSuggestion[]>,
+        household.suggest(weekStart).catch(() => []) as Promise<RecipeSuggestion[]>,
       ]);
       setItems(Array.isArray(list) ? list : []);
       setSuggestions(Array.isArray(hints) ? hints : []);
@@ -65,15 +75,40 @@ export function ShoppingBoard() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
-  const visible = hideChecked ? items.filter((item) => !item.checked) : items;
+  const grouped = useMemo(() => {
+    const term = foldName(query);
+    const visible = items.filter((item) =>
+      (!hideChecked || !item.checked) &&
+      foldName([item.name, item.note, CATEGORY_LABELS[item.category]].join(" ")).includes(term),
+    );
+    return CATEGORIES.map((category) => ({
+      category, items: visible.filter((item) => item.category === category),
+    })).filter((group) => group.items.length > 0);
+  }, [items, hideChecked, query]);
 
-  const grouped = useMemo(
-    () =>
-      CATEGORIES.map((cat) => ({ category: cat, items: visible.filter((item) => item.category === cat) })).filter(
-        (group) => group.items.length > 0,
-      ),
-    [visible],
-  );
+  async function copyRemaining() {
+    const lines = [`Compras · ${formatDayMonth(weekStart)} — ${formatDayMonth(weekEnd)}`];
+    for (const category of CATEGORIES) {
+      const missing = items.filter((item) => !item.checked && item.category === category);
+      if (!missing.length) continue;
+      lines.push("", CATEGORY_LABELS[category]);
+      for (const item of missing) {
+        lines.push(`• ${[item.name, item.quantity, item.note].filter(Boolean).join(" — ")}`);
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopyStatus("Pendências da semana copiadas. Agora é só colar na conversa.");
+    } catch {
+      setCopyStatus("O navegador não permitiu copiar a lista.");
+    }
+  }
+
+  useEffect(() => {
+    if (!copyStatus) return;
+    const timer = window.setTimeout(() => setCopyStatus(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -132,7 +167,11 @@ export function ShoppingBoard() {
       const days = Array.from({ length: 7 }, (_, index) => addCivilDays(weekStart, index));
       const meals = (await household.meals(weekStart, weekEnd)) as { date: string; mealType: MealType }[];
       const used = new Set(meals.map((meal) => `${meal.date}:${meal.mealType}`));
-      const date = days.find((day) => !used.has(`${day}:${suggestion.mealType}`)) ?? weekStart;
+      const date = days.find((day) => !used.has(`${day}:${suggestion.mealType}`));
+      if (!date) {
+        setError("Não há horário livre para essa refeição na semana. Escolha outro dia no cardápio.");
+        return;
+      }
       await household.saveMeal({ date, mealType: suggestion.mealType, recipeId: suggestion.id, weekStart });
       await load();
     } catch {
@@ -186,7 +225,7 @@ export function ShoppingBoard() {
         existing.add(key);
         copied += 1;
       }
-      if (!copied) setError(previous.some((item) => item.source === "manual") ? "Os itens manuais da semana anterior já estão aqui." : "A semana anterior não tem itens manuais para repetir.");
+      if (!copied) return setError(previous.some((item) => item.source === "manual") ? "Os itens manuais da semana anterior já estão aqui." : "A semana anterior não tem itens manuais para repetir.");
       await load();
     } catch {
       setError("Não foi possível repetir os itens da semana anterior.");
@@ -219,7 +258,7 @@ export function ShoppingBoard() {
         <div>
           <p className="eyebrow">Gerada pelo cardápio</p>
           <h1 id="shopping-title">Lista de compras</h1>
-          <p>Uma lista só. O cardápio monta os ingredientes; a IA aproveita o que já está nela.</p>
+          <p>Os ingredientes do cardápio aparecem aqui. Acrescente o que mais faltar.</p>
         </div>
         <span className="collection-count">
           <ShoppingBasket size={16} aria-hidden="true" />
@@ -229,9 +268,9 @@ export function ShoppingBoard() {
 
       <div className="toolbar">
         <div className="day-controls" aria-label="Semana">
-          <button type="button" aria-label="Semana anterior" onClick={() => setWeekStart((date) => addCivilDays(date, -7))}>‹</button>
-          <button type="button" aria-label="Voltar para esta semana" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
-          <button type="button" aria-label="Próxima semana" onClick={() => setWeekStart((date) => addCivilDays(date, 7))}>›</button>
+          <button type="button" disabled={pending || !!itemPending} aria-label="Semana anterior" onClick={() => setWeekStart(addCivilDays(weekStart, -7))}>‹</button>
+          <button type="button" disabled={pending || !!itemPending} aria-label="Voltar para esta semana" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
+          <button type="button" disabled={pending || !!itemPending} aria-label="Próxima semana" onClick={() => setWeekStart(addCivilDays(weekStart, 7))}>›</button>
         </div>
         <p className="toolbar-label">{formatDayMonth(weekStart)} — {formatDayMonth(weekEnd)}</p>
       </div>
@@ -275,6 +314,18 @@ export function ShoppingBoard() {
         </div>
       ) : (
         <>
+          <div className="shopping-tools">
+            <label>
+              <Search size={18} aria-hidden="true" />
+              <input type="search" aria-label="Buscar item ou setor" placeholder="Buscar item ou setor"
+                value={query} onChange={(event) => setQuery(event.target.value)} />
+            </label>
+            <button type="button" className="quiet-button" disabled={bought === items.length || !!itemPending}
+              onClick={() => void copyRemaining()}>
+              <Copy size={16} aria-hidden="true" /> Copiar pendentes ({items.length - bought})
+            </button>
+          </div>
+          {copyStatus && <p className="inline-feedback" role="status">{copyStatus}</p>}
           <div className="shopping-list-toolbar">
             <label className="check-inline hide-bought">
               <input type="checkbox" checked={hideChecked} onChange={(event) => setHideChecked(event.target.checked)} />
@@ -287,7 +338,7 @@ export function ShoppingBoard() {
             ) : null}
           </div>
           {grouped.length === 0 ? (
-            <p className="inline-feedback" role="status">Tudo certo — todos os itens desta semana já foram comprados.</p>
+            <p className="inline-feedback" role="status">{query.trim() ? "Nenhum item corresponde à busca com os filtros atuais." : "Tudo comprado nesta semana!"}</p>
           ) : null}
           {grouped.map((group) => (
             <fieldset className="shopping-list" key={group.category}>

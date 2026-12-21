@@ -64,6 +64,17 @@ describe("product pages", () => {
     expect(screen.getByRole("button", { name: /Pedir sugestão da IA neste horário/i })).toBeInTheDocument();
   });
 
+  it("opens a dated agenda draft and highlights the same date on the menu", async () => {
+    const { default: AgendaPage } = await import(/* @vite-ignore */ pageUrl("app/agenda/page.tsx"));
+    const { default: MealsPage } = await import(/* @vite-ignore */ pageUrl("app/comidas/page.tsx"));
+    const searchParams = Promise.resolve({ dia: "2027-01-03" });
+    const agenda = render(await AgendaPage({ searchParams }));
+    expect(screen.getByLabelText("Dia")).toHaveValue("2027-01-03");
+    agenda.unmount();
+    render(await MealsPage({ searchParams }));
+    expect(document.getElementById("dia-2027-01-03")).toHaveAttribute("data-selected", "true");
+  });
+
   it("offers a spoken assistant to write agenda and meals", async () => {
     const { default: AssistantPage } = await import(
       /* @vite-ignore */ pageUrl("app/pedir/page.tsx")

@@ -23,10 +23,27 @@ type PlannedMeal = {
 
 const SLOTS: MealType[] = ["breakfast", "lunch", "dinner"];
 
-export function MealsPlanner() {
+export function MealsPlanner({ initialDate }: { initialDate?: string }) {
   const today = civilToday();
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(initialDate ?? today));
+  return (
+    <MealWeek key={weekStart} weekStart={weekStart} initialDate={initialDate}
+      today={today} setWeekStart={setWeekStart} />
+  );
+}
+
+function MealWeek({ weekStart, initialDate, today, setWeekStart }: {
+  weekStart: string;
+  initialDate?: string;
+  today: string;
+  setWeekStart: (date: string) => void;
+}) {
+  const [ready, setReady] = useState(false);
   const [meals, setMeals] = useState<PlannedMeal[]>([]);
+  useEffect(() => {
+    if (initialDate) document.getElementById(`dia-${initialDate}`)?.scrollIntoView?.({ block: "start" });
+  }, [initialDate]);
+
   const [picking, setPicking] = useState<{ date: string; mealType: MealType } | null>(null);
   const [error, setError] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
@@ -38,7 +55,9 @@ export function MealsPlanner() {
   const load = useCallback(async () => {
     try {
       const data = await household.meals(weekStart, weekEnd);
-      setMeals(Array.isArray(data) ? (data as PlannedMeal[]) : []);
+      if (!Array.isArray(data)) throw new Error("invalid_meals");
+      setMeals(data as PlannedMeal[]);
+      setReady(true);
       setError("");
     } catch {
       setError("Não foi possível carregar o cardápio.");
@@ -126,7 +145,7 @@ export function MealsPlanner() {
         occupied.add(`${targetDate}:${meal.mealType}`);
         copied += 1;
       }
-      if (!copied) setError(previous.length ? "A semana atual já está preenchida nesses horários." : "A semana anterior não tem refeições para copiar.");
+      if (!copied) return setError(previous.length ? "A semana atual já está preenchida nesses horários." : "A semana anterior não tem refeições para copiar.");
       await load();
     } catch {
       setError("Não foi possível copiar a semana anterior.");
@@ -194,9 +213,9 @@ export function MealsPlanner() {
 
       <div className="toolbar">
         <div className="day-controls" aria-label="Semana">
-          <button type="button" aria-label="Semana anterior" onClick={() => setWeekStart((date) => addCivilDays(date, -7))}>‹</button>
-          <button type="button" aria-label="Voltar para esta semana" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
-          <button type="button" aria-label="Próxima semana" onClick={() => setWeekStart((date) => addCivilDays(date, 7))}>›</button>
+          <button type="button" disabled={aiBusy || weekBusy} aria-label="Semana anterior" onClick={() => setWeekStart(addCivilDays(weekStart, -7))}>‹</button>
+          <button type="button" disabled={aiBusy || weekBusy} aria-label="Voltar para esta semana" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
+          <button type="button" disabled={aiBusy || weekBusy} aria-label="Próxima semana" onClick={() => setWeekStart(addCivilDays(weekStart, 7))}>›</button>
         </div>
         <p className="toolbar-label">
           {formatDayMonth(weekStart)} — {formatDayMonth(weekEnd)}
@@ -226,14 +245,14 @@ export function MealsPlanner() {
 
       <div className="meals-toolbar">
         <div className="week-actions" aria-label="Ações do cardápio">
-          <button className="identity-action" type="button" onClick={() => void fillWeekWithAi()} disabled={aiBusy || weekBusy}>
+          <button className="identity-action" type="button" onClick={() => void fillWeekWithAi()} disabled={!ready || aiBusy || weekBusy}>
             <Sparkles size={16} aria-hidden="true" />
             {aiBusy ? "Montando…" : "Sugerir com IA"}
           </button>
-          <button className="quiet-button" type="button" onClick={() => void copyPreviousWeek()} disabled={weekBusy}>
+          <button className="quiet-button" type="button" onClick={() => void copyPreviousWeek()} disabled={!ready || aiBusy || weekBusy}>
             <Copy size={15} aria-hidden="true" /> Copiar semana anterior
           </button>
-          <button className="quiet-button" type="button" onClick={() => void clearWeek()} disabled={weekBusy || meals.length === 0}>
+          <button className="quiet-button" type="button" onClick={() => void clearWeek()} disabled={!ready || aiBusy || weekBusy || meals.length === 0}>
             <Trash2 size={15} aria-hidden="true" /> Limpar semana
           </button>
         </div>
@@ -243,7 +262,7 @@ export function MealsPlanner() {
 
       <ul className="meal-week" aria-label="Refeições da semana">
         {days.map((date) => (
-          <li className="meal-day" key={date}>
+          <li className="meal-day" key={date} id={`dia-${date}`} data-selected={date === initialDate}>
             <div className="meal-day-label">
               <strong>{formatWeekdayShort(date)}</strong>
               <span>{formatDayMonth(date)}</span>

@@ -54,12 +54,12 @@ function emptyDraft(today: string): Draft {
   };
 }
 
-export function AgendaBoard() {
+export function AgendaBoard({ initialDate }: { initialDate?: string }) {
   const today = civilToday();
-  const [weekStart, setWeekStart] = useState(() => startOfWeek(today));
+  const [weekStart, setWeekStart] = useState(() => startOfWeek(initialDate ?? today));
   const [items, setItems] = useState<Occurrence[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(today));
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(initialDate ?? today));
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -89,19 +89,22 @@ export function AgendaBoard() {
     return ids;
   }, [items]);
 
+  const currentRequest = useRef(0);
   const load = useCallback(async (silent = false) => {
+    const request = ++currentRequest.current;
     if (!silent) setLoading(true);
     try {
       const result = (await household.agenda(weekStart, weekEnd)) as {
         snapshot?: { occurrences: Occurrence[]; members: Member[] };
       };
+      if (request !== currentRequest.current) return;
       setItems(result.snapshot?.occurrences ?? []);
       setMembers(result.snapshot?.members ?? []);
       setError("");
     } catch {
-      setError("Não foi possível abrir a agenda.");
+      if (request === currentRequest.current) setError("Não foi possível abrir a agenda.");
     } finally {
-      if (!silent) setLoading(false);
+      if (request === currentRequest.current) setLoading(false);
     }
   }, [weekStart, weekEnd]);
 
@@ -110,8 +113,17 @@ export function AgendaBoard() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
-    return () => window.clearTimeout(timer);
+    return () => { currentRequest.current++; window.clearTimeout(timer); };
   }, [load]);
+
+  function switchWeek(next: string) {
+    if (next === weekStart) return;
+    setItems([]);
+    setWeekStart(next);
+    if (!draft.id && !draft.title && !draft.notes && !draft.location) {
+      setDraft({ ...draft, date: next === startOfWeek(today) ? today : next });
+    }
+  }
 
   function eventPayload(current: Draft) {
     return {
@@ -137,8 +149,10 @@ export function AgendaBoard() {
       } else {
         await household.createAgenda(eventPayload(draft));
       }
-      setDraft(emptyDraft(today));
-      await load();
+      setDraft(emptyDraft(draft.date));
+      const savedWeek = startOfWeek(draft.date);
+      if (savedWeek === weekStart) await load();
+      else setWeekStart(savedWeek);
     } catch {
       setError("Não deu para salvar o compromisso.");
     } finally {
@@ -209,9 +223,9 @@ export function AgendaBoard() {
 
       <div className="toolbar">
         <div className="day-controls" aria-label="Semana">
-          <button type="button" aria-label="Semana anterior" onClick={() => setWeekStart((value) => addCivilDays(value, -7))}>‹</button>
-          <button type="button" aria-label="Voltar para esta semana" onClick={() => setWeekStart(startOfWeek(today))}>Esta semana</button>
-          <button type="button" aria-label="Próxima semana" onClick={() => setWeekStart((value) => addCivilDays(value, 7))}>›</button>
+          <button type="button" aria-label="Semana anterior" disabled={saving || !!deletingId} onClick={() => switchWeek(addCivilDays(weekStart, -7))}>‹</button>
+          <button type="button" aria-label="Voltar para esta semana" disabled={saving || !!deletingId} onClick={() => switchWeek(startOfWeek(today))}>Esta semana</button>
+          <button type="button" aria-label="Próxima semana" disabled={saving || !!deletingId} onClick={() => switchWeek(addCivilDays(weekStart, 7))}>›</button>
         </div>
         <p className="toolbar-label">{formatDayMonth(weekStart)} — {formatDayMonth(weekEnd)}</p>
       </div>
