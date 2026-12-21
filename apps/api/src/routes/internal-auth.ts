@@ -94,14 +94,21 @@ const internalAuthRoutes: FastifyPluginAsync<InternalRouteDependencies> = async 
         return;
       }
 
+      let identity: GoogleIdentity;
       try {
-        const identity = await dependencies.googleIdentity.exchange(parsed.data);
+        identity = await dependencies.googleIdentity.exchange(parsed.data);
+      } catch {
+        await sendRequestFailure(request, reply, 400);
+        return;
+      }
+
+      try {
         const { sessionToken, user } =
           await dependencies.sessionService.createForGoogleIdentity(identity);
         const bootstrap = await dependencies.spaceService.getBootstrap(user.id);
         await reply.send({ sessionToken, user: bootstrap.user, space: bootstrap.space });
       } catch {
-        await sendRequestFailure(request, reply, 400);
+        await sendRequestFailure(request, reply, 503);
       }
     },
   );

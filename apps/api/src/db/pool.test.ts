@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createPool } from "./pool.js";
 
 describe("createPool", () => {
+  it("survives idle client disconnects without logging database details", async () => {
+    const pool = createPool("postgres://localhost/test", false);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(() => pool.emit("error", new Error("private details"))).not.toThrow();
+      expect(log).toHaveBeenCalledWith('{"event":"postgres_idle_client_error"}');
+    } finally {
+      log.mockRestore();
+      await pool.end();
+    }
+  });
+
   it("enables TLS for Render Postgres without requiring a public CA", async () => {
     const pool = createPool("postgres://juntos:juntos@db.example.com:5432/juntos", true);
 

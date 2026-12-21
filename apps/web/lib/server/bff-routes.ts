@@ -11,6 +11,7 @@ import {
 } from "@juntos/contracts";
 import { backendFetch, getInternalProxyKey } from "./api-client";
 import { clearCookie, cookieConfig, getClientId, opaqueTokenPattern, setSessionCookie, type CookieStore } from "./auth-cookies";
+import { googleCallbackUrl } from "./google-origin";
 import { createOAuthAttempt, validateOAuthCallback } from "./oauth-state";
 import { assertSameOrigin, SameOriginError } from "./same-origin";
 
@@ -20,12 +21,13 @@ class RequestFailure extends Error {
   constructor(readonly status: number) { super("request_failed"); }
 }
 
-function failure(error: unknown, request?: Request) {
+function failure(error: unknown, request?: Request, reason = "login", resume = false) {
   const status = error instanceof SameOriginError ? 403 : error instanceof RequestFailure ? error.status : 502;
   const accept = request?.headers.get("accept") ?? "";
   if (request && request.method === "GET" && accept.includes("text/html")) {
     const url = new URL("/entrar", request.url);
-    url.searchParams.set("erro", "login");
+    url.searchParams.set("erro", reason);
+    if (resume) url.searchParams.set("retomar", "1");
     return seeOther(url);
   }
   return Response.json({ error: "request_failed" }, { status, headers: privateHeaders });
@@ -64,21 +66,29 @@ async function proxy(path: string, session: string, method: string, body: unknow
 }
 
 export async function startGoogle(request: Request) {
+  const current = new URL(request.url);
+  const returnTo = safeReturnPath(current.searchParams.get("returnTo"));
   try {
-    const clientId = process.env.GOOGLE_CLIENT_ID;
-    const redirectUri = process.env.GOOGLE_REDIRECT_URI;
-    if (!clientId || !redirectUri) throw new RequestFailure(503);
+    const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const redirect = googleCallbackUrl();
+    if (!clientId || !redirect || !process.env.API_BASE_URL?.trim()) throw new RequestFailure(503);
     let key: string;
     try { key = getInternalProxyKey(); } catch { throw new RequestFailure(503); }
-    const redirect = new URL(redirectUri);
-    if (redirect.origin !== new URL(request.url).origin || redirect.pathname !== "/api/auth/google/callback" || redirect.search || redirect.hash) throw new RequestFailure(503);
+    // Create the host-only OAuth cookie on the host that will receive the callback.
+    // Next.js normalizes loopback IPs to localhost in request.url.
+    const host = request.headers.get("host")?.toLowerCase() ?? current.host;
+    if (redirect.host !== host || redirect.protocol !== current.protocol) {
+      const start = new URL("/api/auth/google/start", redirect);
+      if (returnTo !== "/") start.searchParams.set("returnTo", returnTo);
+      return seeOther(start);
+    }
     const store = await cookies();
-    const attempt = createOAuthAttempt(store, key, Date.now(), safeReturnPath(new URL(request.url).searchParams.get("returnTo")));
+    const attempt = createOAuthAttempt(store, key, Date.now(), returnTo);
     getClientId(store);
     const destination = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     destination.search = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: redirectUri,
+      redirect_uri: redirect.href,
       response_type: "code",
       scope: "openid email profile",
       state: attempt.state,
@@ -87,30 +97,37 @@ export async function startGoogle(request: Request) {
       code_challenge_method: "S256",
     }).toString();
     return seeOther(destination);
-  } catch (error) { return failure(error, request); }
+  } catch (error) { return failure(error, request, "indisponivel", returnTo !== "/"); }
 }
 
 export async function googleCallback(request: Request) {
   const store = await cookies();
+  let reason = "tentativa";
+  let resume = false;
   try {
     const query = new URL(request.url).searchParams;
     let attempt;
     try {
       attempt = validateOAuthCallback(store, query.get("state"), getInternalProxyKey());
-      if (query.has("error") || query.getAll("state").length !== 1 || query.getAll("code").length !== 1) throw new Error("Invalid callback");
+      if (query.getAll("state").length !== 1) throw new Error("Invalid state");
+      resume = attempt.returnTo !== "/";
+      if (query.get("error") === "access_denied") reason = "cancelado";
+      if (query.has("error") || query.getAll("code").length !== 1) throw new Error("Invalid callback");
     } catch { throw new RequestFailure(400); }
     const parsed = googleExchangeRequestSchema.safeParse({ code: query.get("code"), nonce: attempt.nonce, codeVerifier: attempt.codeVerifier });
     if (!parsed.success) throw new RequestFailure(400);
+    reason = "indisponivel";
     const response = await backendFetch("/internal/auth/google/exchange", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(parsed.data),
     });
+    if (response.status === 400) reason = "login";
     // Across instances, Google atomically consumes the authorization code with PKCE.
     // Clearing the authenticated cookie consumes this browser's local attempt.
     if (!response.ok) throw new RequestFailure(response.status >= 400 && response.status < 500 ? 400 : 502);
     const payload = googleExchangeResponseSchema.parse(await response.json());
     setSessionCookie(store, payload.sessionToken);
-    return seeOther(new URL(attempt.returnTo, request.url));
-  } catch (error) { return failure(error, request); }
+    return seeOther(new URL(attempt.returnTo, googleCallbackUrl() ?? request.url));
+  } catch (error) { return failure(error, request, reason, resume); }
 }
 
 export async function getBootstrap() {
@@ -225,4 +242,3 @@ export async function householdProxy(request: Request) {
     return failure(error);
   }
 }
-

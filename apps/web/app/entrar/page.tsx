@@ -7,7 +7,7 @@ import { getBootstrap } from "@/lib/server/bootstrap";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ erro?: string }>;
+  searchParams: Promise<{ erro?: string; retomar?: string }>;
 }) {
   const params = await searchParams;
   const state = await getBootstrap();
@@ -16,7 +16,7 @@ export default async function LoginPage({
   if (state.status === "needs-space") redirect("/comecar");
   return (
     <main className="identity-page">
-      <LoginCard error={params.erro} />
+      <LoginCard error={params.erro} resume={params.retomar === "1"} />
     </main>
   );
 }

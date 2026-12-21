@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export function AcceptInvitation({ fetcher = fetch, startLogin = (url: string) => window.location.assign(url) }: Readonly<{ fetcher?: Fetcher; startLogin?: (url: string) => void }>) {
+export function AcceptInvitation({ loginOrigin, fetcher = fetch, startLogin = (url: string) => window.location.assign(url) }: Readonly<{ loginOrigin?: string; fetcher?: Fetcher; startLogin?: (url: string) => void }>) {
   const router = useRouter();
   const [state, setState] = useState<"preparing" | "ready" | "accepting" | "error">("preparing");
 
@@ -16,11 +16,18 @@ export function AcceptInvitation({ fetcher = fetch, startLogin = (url: string) =
       void Promise.resolve().then(() => setState(resumed ? "ready" : "error"));
       return;
     }
+    // Preserve the invitation on the same host as the future session.
+    if (loginOrigin && loginOrigin !== window.location.origin) {
+      const target = new URL("/convite", loginOrigin);
+      target.hash = new URLSearchParams({ token }).toString();
+      window.location.replace(target.href);
+      return;
+    }
     window.history.replaceState(null, "", window.location.pathname + window.location.search);
     void fetcher("/api/invitations/preserve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) })
       .then((response) => setState(response.ok ? "ready" : "error"))
       .catch(() => setState("error"));
-  }, [fetcher]);
+  }, [fetcher, loginOrigin]);
 
   async function accept() {
     if (state !== "ready") return;
