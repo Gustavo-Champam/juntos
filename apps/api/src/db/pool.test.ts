@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 import { createPool } from "./pool.js";
 
 describe("createPool", () => {
-  it("enables TLS for Render Postgres without requiring a public CA", async () => {
-    const pool = createPool("postgres://juntos:juntos@db.example.com:5432/juntos", true);
+  it("supports the private Render hostname during migration", async () => {
+    const pool = createPool("postgres://juntos:juntos@dpg-abc123-a:5432/juntos", true);
 
     expect(pool.options.ssl).toEqual({ rejectUnauthorized: false });
 
+    await pool.end();
+  });
+
+  it("verifies the Neon certificate", async () => {
+    const pool = createPool("postgres://ep-example.us-west-2.aws.neon.tech/neondb", true);
+    expect(pool.options.ssl).toEqual({ rejectUnauthorized: true });
     await pool.end();
   });
 
@@ -34,7 +40,7 @@ describe("createPool", () => {
     const pool = createPool(databaseUrl, true);
 
     expect(pool.options.connectionString).toBe(databaseUrl);
-    expect(pool.options.ssl).toEqual({ rejectUnauthorized: false });
+    expect(pool.options.ssl).toEqual({ rejectUnauthorized: true });
 
     await pool.end();
   });

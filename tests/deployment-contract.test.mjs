@@ -51,20 +51,13 @@ test("Render builds the API from the complete npm workspace", () => {
   assert.equal(api.plan, "free");
 });
 
-test("Render injects PostgreSQL without tracking its connection value", () => {
+test("Render keeps the external PostgreSQL connection outside the Blueprint", () => {
   const blueprint = readYaml("render.yaml");
   const api = blueprint.services.find((service) => service.name === "juntos-api");
   const databaseUrl = api.envVars.find((variable) => variable.key === "DATABASE_URL");
-  assert.deepEqual(databaseUrl.fromDatabase, {
-    name: "juntos-db",
-    property: "connectionString",
-  });
-  assert.deepEqual(blueprint.databases[0], {
-    name: "juntos-db",
-    databaseName: "juntos",
-    user: "juntos",
-    plan: "free",
-  });
+  assert.deepEqual(databaseUrl, { key: "DATABASE_URL", sync: false });
+  assert.equal(blueprint.databases, undefined);
+  assert.equal(api.envVars.find((variable) => variable.key === "DATABASE_SSL").value, true);
 });
 
 test("Render requires manually configured identity values so Vercel and Render can share the proxy key", () => {

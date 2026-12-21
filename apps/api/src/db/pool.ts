@@ -13,8 +13,9 @@ const connectionStringTlsParameters = new Set([
 ]);
 
 export function createPool(databaseUrl: string, ssl: boolean): Pool {
+  const url = new URL(databaseUrl);
   if (ssl) {
-    for (const [name] of new URL(databaseUrl).searchParams) {
+    for (const [name] of url.searchParams) {
       if (connectionStringTlsParameters.has(name.toLowerCase())) {
         throw new Error(
           "DATABASE_URL must not specify TLS parameters when DATABASE_SSL=true",
@@ -25,6 +26,6 @@ export function createPool(databaseUrl: string, ssl: boolean): Pool {
 
   return new Pool({
     connectionString: databaseUrl,
-    ssl: ssl ? { rejectUnauthorized: false } : false,
+    ssl: ssl ? { rejectUnauthorized: !/^dpg-[a-z0-9]+-[a-z]$/.test(url.hostname) } : false,
   });
 }
